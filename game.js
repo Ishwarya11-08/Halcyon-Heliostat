@@ -26,6 +26,21 @@ const CONFIG = Object.freeze({
   MAX_DT: 0.05, // Clamp delta time (seconds) to avoid spiral-of-death on tab switch
   GRID_SIZE: 40,
   SHOW_DEBUG_GRID: false,
+  HUD_TOP_CLEARANCE: 50,
+  PLAYER: {
+    RADIUS: 16,
+    MAX_SPEED: 290,
+    ACCEL: 1950,
+    FRICTION: 10,
+    WATER_DRAG: 0.42,
+    WATER_REPEL_SPEED: 260,
+  },
+  HELIOSTAT: {
+    HIT_RADIUS: 28,
+    INTERACT_RADIUS: 82,
+    ROTATE_SPEED: 1.85,
+    FINE_ROTATE_SPEED: 0.55,
+  },
   COLORS: {
     skyTop: "#2c5f8a",
     skyMid: "#6ba4b8",
@@ -83,6 +98,24 @@ const GameState = {
   },
 
   // World Entities (populated per level)
+  player: null,
+  heliostats: [],
+  selectedHeliostatId: null,
+  hoveredHeliostatId: null,
+  nearbyHeliostatId: null,
+  waterHazards: {
+    pools: [],
+    channels: [],
+  },
+  effects: {
+    splashes: [],
+    pulses: [],
+  },
+  statusBanner: {
+    text: "",
+    timer: 0,
+    tone: "info", // "info" | "warn" | "success"
+  },
   entities: [],
   colliders: [],
 };
@@ -525,9 +558,9 @@ function createShelteredCoveLevel() {
     },
     {
       id: "cove-tide-flat",
-      x: 410,
+      x: 374,
       y: 509,
-      width: 72,
+      width: 58,
       height: 8,
       tilt: -0.02,
       tint: "#d9f6f8",
@@ -538,10 +571,10 @@ function createShelteredCoveLevel() {
   // Coastal vegetation: swaying kelp/sea-grass, sea anemones, cliff tufts & moss
   const vegetation = [
     // Cliffside coastal grass tufts
-    { kind: "tuft", x: 56, y: 278, scale: 1.15, blades: 7, color: "#4d8c57", tipColor: "#8ec47a", phase: 0.1 },
-    { kind: "tuft", x: 104, y: 288, scale: 0.9, blades: 6, color: "#3f7a4d", tipColor: "#7bb56b", phase: 1.1 },
-    { kind: "tuft", x: 1185, y: 266, scale: 1.1, blades: 7, color: "#4d8c57", tipColor: "#92c97d", phase: 0.6 },
-    { kind: "tuft", x: 1234, y: 254, scale: 1.2, blades: 8, color: "#3b7349", tipColor: "#79b36b", phase: 1.9 },
+    { kind: "tuft", x: 38, y: 274, scale: 1.15, blades: 7, color: "#4d8c57", tipColor: "#8ec47a", phase: 0.1 },
+    { kind: "tuft", x: 112, y: 290, scale: 0.9, blades: 6, color: "#3f7a4d", tipColor: "#7bb56b", phase: 1.1 },
+    { kind: "tuft", x: 1166, y: 268, scale: 1.05, blades: 7, color: "#4d8c57", tipColor: "#92c97d", phase: 0.6 },
+    { kind: "tuft", x: 1254, y: 250, scale: 1.2, blades: 8, color: "#3b7349", tipColor: "#79b36b", phase: 1.9 },
     { kind: "tuft", x: 545, y: 448, scale: 0.78, blades: 5, color: "#4e8d5a", tipColor: "#92c77b", phase: 2.3 },
     { kind: "tuft", x: 722, y: 449, scale: 0.72, blades: 5, color: "#458152", tipColor: "#83ba70", phase: 0.9 },
 
@@ -581,6 +614,67 @@ function createShelteredCoveLevel() {
     alpha: 0.25 + (idx % 4) * 0.1,
   }));
 
+  // Heliostat stations mounted across accessible rocky platforms
+  const heliostats = [
+    {
+      id: "heliostat-west-cliff",
+      name: "West Cliff Mirror",
+      x: 78,
+      y: 280,
+      pivotOffsetY: -24,
+      angle: -Math.PI * 0.2,
+      engaged: false,
+      minAngle: -Math.PI * 0.92,
+      maxAngle: Math.PI * 0.92,
+    },
+    {
+      id: "heliostat-west-outcrop",
+      name: "West Outcrop Mirror",
+      x: 470,
+      y: 513,
+      pivotOffsetY: -24,
+      angle: -Math.PI * 0.35,
+      engaged: false,
+      minAngle: -Math.PI * 0.92,
+      maxAngle: Math.PI * 0.92,
+    },
+    {
+      id: "heliostat-central-arch",
+      name: "Central Arch Mirror",
+      x: 640,
+      y: 441,
+      pivotOffsetY: -26,
+      angle: -Math.PI * 0.5,
+      engaged: true,
+      minAngle: -Math.PI * 0.92,
+      maxAngle: Math.PI * 0.92,
+    },
+    {
+      id: "heliostat-east-terrace",
+      name: "East Terrace Mirror",
+      x: 868,
+      y: 492,
+      pivotOffsetY: -24,
+      angle: -Math.PI * 0.65,
+      engaged: false,
+      minAngle: -Math.PI * 0.92,
+      maxAngle: Math.PI * 0.92,
+    },
+    {
+      id: "heliostat-east-cliff",
+      name: "East Headland Mirror",
+      x: 1212,
+      y: 256,
+      pivotOffsetY: -24,
+      angle: -Math.PI * 0.8,
+      engaged: false,
+      minAngle: -Math.PI * 0.92,
+      maxAngle: Math.PI * 0.92,
+    },
+  ];
+
+  const playerSpawn = { x: 640, y: 344 };
+
   return {
     id: 1,
     name: "Sheltered Cove Tidepools",
@@ -592,6 +686,8 @@ function createShelteredCoveLevel() {
     reflectiveSurfaces,
     vegetation,
     ambientMotes,
+    heliostats,
+    playerSpawn,
     entities: [],
   };
 }
@@ -627,6 +723,52 @@ const LevelManager = {
       ambientMotes: levelDef.ambientMotes.map((mote) => ({ ...mote })),
     };
 
+    GameState.heliostats = levelDef.heliostats.map((h) => ({
+      ...h,
+      pivotY: h.y + h.pivotOffsetY,
+    }));
+    GameState.selectedHeliostatId = GameState.heliostats.length > 0 ? GameState.heliostats[2]?.id || GameState.heliostats[0].id : null;
+    GameState.hoveredHeliostatId = null;
+    GameState.nearbyHeliostatId = null;
+
+    const spawn = levelDef.playerSpawn || { x: CONFIG.WIDTH / 2, y: CONFIG.HEIGHT / 2 };
+    GameState.player = {
+      x: spawn.x,
+      y: spawn.y,
+      vx: 0,
+      vy: 0,
+      radius: CONFIG.PLAYER.RADIUS,
+      facingAngle: 0,
+      lastSafeX: spawn.x,
+      lastSafeY: spawn.y,
+      inWaterHazard: false,
+      hazardFlashTimer: 0,
+      blockedFlashTimer: 0,
+      bobPhase: 0,
+    };
+
+    GameState.waterHazards = {
+      pools: levelDef.pools.map((pool) => ({
+        id: pool.id,
+        name: pool.name,
+        x: pool.x,
+        y: pool.waterY,
+        width: pool.width,
+        height: pool.depth,
+      })),
+      channels: levelDef.channels.map((ch) => ({
+        id: ch.id,
+        width: ch.width,
+        points: ch.points.map((pt) => ({ ...pt })),
+      })),
+    };
+
+    GameState.effects = {
+      splashes: [],
+      pulses: [],
+    };
+    GameState.statusBanner = { text: "", timer: 0, tone: "info" };
+
     GameState.entities = levelDef.entities.map((entity) => ({ ...entity }));
     GameState.colliders = levelDef.platforms.map((p) => ({
       id: p.id,
@@ -635,6 +777,7 @@ const LevelManager = {
       y: p.y,
       width: p.width,
       height: p.height,
+      points: p.points ? p.points.map((pt) => ({ ...pt })) : null,
     }));
 
     GameState.mode = "playing";
@@ -694,6 +837,204 @@ function update(dt) {
       entity.update(dt, GameState, Input);
     }
   }
+
+  updatePlayerMovement(dt);
+  updateHeliostatControls(dt);
+  updateEffects(dt);
+}
+
+function updatePlayerMovement(dt) {
+  const player = GameState.player;
+  if (!player) return;
+
+  player.bobPhase += dt * 3.2;
+  player.hazardFlashTimer = Math.max(0, player.hazardFlashTimer - dt);
+  player.blockedFlashTimer = Math.max(0, player.blockedFlashTimer - dt);
+
+  let moveX = 0;
+  let moveY = 0;
+
+  if (isKeyDown("KeyA") || isKeyDown("ArrowLeft")) moveX -= 1;
+  if (isKeyDown("KeyD") || isKeyDown("ArrowRight")) moveX += 1;
+  if (isKeyDown("KeyW") || isKeyDown("ArrowUp")) moveY -= 1;
+  if (isKeyDown("KeyS") || isKeyDown("ArrowDown")) moveY += 1;
+
+  if (moveX !== 0 || moveY !== 0) {
+    const len = Math.hypot(moveX, moveY);
+    moveX /= len;
+    moveY /= len;
+
+    player.vx += moveX * CONFIG.PLAYER.ACCEL * dt;
+    player.vy += moveY * CONFIG.PLAYER.ACCEL * dt;
+    player.facingAngle = Math.atan2(moveY, moveX);
+  } else {
+    const damping = Math.exp(-CONFIG.PLAYER.FRICTION * dt);
+    player.vx *= damping;
+    player.vy *= damping;
+
+    if (Math.abs(player.vx) < 2) player.vx = 0;
+    if (Math.abs(player.vy) < 2) player.vy = 0;
+  }
+
+  const speed = Math.hypot(player.vx, player.vy);
+  if (speed > CONFIG.PLAYER.MAX_SPEED) {
+    const scale = CONFIG.PLAYER.MAX_SPEED / speed;
+    player.vx *= scale;
+    player.vy *= scale;
+  }
+
+  player.x += player.vx * dt;
+  player.y += player.vy * dt;
+}
+
+function findHeliostatById(id) {
+  if (!id) return null;
+  return GameState.heliostats.find((h) => h.id === id) || null;
+}
+
+function updateHeliostatControls(dt) {
+  const player = GameState.player;
+  const ptr = Input.pointer;
+
+  // 1. Mouse-based hover and selection
+  let hovered = null;
+  let bestHoverDist = CONFIG.HELIOSTAT.HIT_RADIUS;
+  for (const h of GameState.heliostats) {
+    const d = Math.hypot(ptr.x - h.x, ptr.y - h.pivotY);
+    if (d <= bestHoverDist) {
+      bestHoverDist = d;
+      hovered = h;
+    }
+  }
+  GameState.hoveredHeliostatId = hovered ? hovered.id : null;
+
+  if (ptr.justPressed) {
+    if (hovered) {
+      GameState.selectedHeliostatId = hovered.id;
+      spawnPulseEffect(hovered.x, hovered.pivotY, CONFIG.COLORS.accent);
+      setStatusBanner(`Selected ${hovered.name}`, "info", 1.8);
+    } else {
+      GameState.selectedHeliostatId = null;
+    }
+  }
+
+  // 2. Proximity detection for player character moving between stations
+  let nearby = null;
+  if (player) {
+    let bestPlayerDist = CONFIG.HELIOSTAT.INTERACT_RADIUS;
+    for (const h of GameState.heliostats) {
+      const d = Math.hypot(player.x - h.x, player.y - h.pivotY);
+      if (d <= bestPlayerDist) {
+        bestPlayerDist = d;
+        nearby = h;
+      }
+    }
+  }
+  GameState.nearbyHeliostatId = nearby ? nearby.id : null;
+
+  // Determine active target mirror: selected via mouse, or nearby station
+  const activeMirror = findHeliostatById(GameState.selectedHeliostatId) || nearby;
+
+  // 3. Keyboard-based rotation controls (Q / E or J / L; Shift for precision)
+  let rotateDir = 0;
+  if (isKeyDown("KeyQ") || isKeyDown("KeyJ")) rotateDir -= 1;
+  if (isKeyDown("KeyE") || isKeyDown("KeyL")) rotateDir += 1;
+
+  if (rotateDir !== 0 && activeMirror) {
+    const fine = isKeyDown("ShiftLeft") || isKeyDown("ShiftRight");
+    const rate = fine ? CONFIG.HELIOSTAT.FINE_ROTATE_SPEED : CONFIG.HELIOSTAT.ROTATE_SPEED;
+    const nextAngle = activeMirror.angle + rotateDir * rate * dt;
+    activeMirror.angle = Math.max(activeMirror.minAngle, Math.min(activeMirror.maxAngle, nextAngle));
+  }
+
+  // 4. Keyboard-based interaction control (Space / F)
+  if (wasKeyPressed("Space") || wasKeyPressed("KeyF")) {
+    const interactTarget = nearby || findHeliostatById(GameState.selectedHeliostatId);
+    if (!interactTarget) {
+      setStatusBanner("Select a mirror or move closer to a heliostat station", "info", 2.0);
+    } else if (nearby && interactTarget.id === nearby.id) {
+      GameState.selectedHeliostatId = interactTarget.id;
+      interactTarget.engaged = !interactTarget.engaged;
+      spawnPulseEffect(
+        interactTarget.x,
+        interactTarget.pivotY,
+        interactTarget.engaged ? "#72f5d4" : CONFIG.COLORS.accent
+      );
+      setStatusBanner(
+        `${interactTarget.name} ${interactTarget.engaged ? "Engaged" : "Standby"}`,
+        interactTarget.engaged ? "success" : "info",
+        2.0
+      );
+    } else {
+      setStatusBanner(`Move closer to ${interactTarget.name} to interact`, "warn", 2.0);
+      if (player) {
+        spawnPulseEffect(interactTarget.x, interactTarget.pivotY, "rgba(246, 185, 77, 0.7)");
+      }
+    }
+  }
+}
+
+function updateEffects(dt) {
+  if (GameState.statusBanner.timer > 0) {
+    GameState.statusBanner.timer = Math.max(0, GameState.statusBanner.timer - dt);
+  }
+
+  const splashes = GameState.effects.splashes;
+  for (let i = splashes.length - 1; i >= 0; i--) {
+    const p = splashes[i];
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+    p.vy += 320 * dt;
+    p.life -= dt;
+    if (p.life <= 0) {
+      splashes.splice(i, 1);
+    }
+  }
+
+  const pulses = GameState.effects.pulses;
+  for (let i = pulses.length - 1; i >= 0; i--) {
+    const ring = pulses[i];
+    ring.radius += ring.speed * dt;
+    ring.life -= dt;
+    if (ring.life <= 0) {
+      pulses.splice(i, 1);
+    }
+  }
+}
+
+function setStatusBanner(text, tone = "info", duration = 2.0) {
+  GameState.statusBanner.text = text;
+  GameState.statusBanner.tone = tone;
+  GameState.statusBanner.timer = duration;
+}
+
+function spawnSplashEffect(x, y, count = 8) {
+  if (GameState.effects.splashes.length > 60) return;
+  for (let i = 0; i < count; i++) {
+    const angle = -Math.PI * (0.15 + Math.random() * 0.7);
+    const speed = 70 + Math.random() * 110;
+    GameState.effects.splashes.push({
+      x,
+      y,
+      vx: Math.cos(angle) * speed,
+      vy: Math.sin(angle) * speed,
+      radius: 2 + Math.random() * 2.2,
+      life: 0.35 + Math.random() * 0.25,
+      maxLife: 0.6,
+    });
+  }
+}
+
+function spawnPulseEffect(x, y, color = CONFIG.COLORS.accent) {
+  GameState.effects.pulses.push({
+    x,
+    y,
+    radius: 14,
+    speed: 95,
+    life: 0.45,
+    maxLife: 0.45,
+    color,
+  });
 }
 
 /* ============================================================================
@@ -725,6 +1066,72 @@ const Collision = {
       py <= rect.y + rect.height
     );
   },
+
+  closestPointOnSegment(px, py, ax, ay, bx, by) {
+    const abx = bx - ax;
+    const aby = by - ay;
+    const lenSq = abx * abx + aby * aby;
+    if (lenSq === 0) return { x: ax, y: ay };
+    const t = Math.max(0, Math.min(1, ((px - ax) * abx + (py - ay) * aby) / lenSq));
+    return { x: ax + abx * t, y: ay + aby * t };
+  },
+
+  pointInPolygon(px, py, points) {
+    let inside = false;
+    for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+      const xi = points[i].x;
+      const yi = points[i].y;
+      const xj = points[j].x;
+      const yj = points[j].y;
+
+      const intersect =
+        yi > py !== yj > py &&
+        px < ((xj - xi) * (py - yi)) / (yj - yi || 1e-6) + xi;
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  },
+
+  resolveCirclePolygon(circle, points) {
+    if (!points || points.length < 3) return null;
+
+    let closestX = points[0].x;
+    let closestY = points[0].y;
+    let minDistSq = Infinity;
+
+    for (let i = 0; i < points.length; i++) {
+      const a = points[i];
+      const b = points[(i + 1) % points.length];
+      const pt = this.closestPointOnSegment(circle.x, circle.y, a.x, a.y, b.x, b.y);
+      const dx = circle.x - pt.x;
+      const dy = circle.y - pt.y;
+      const distSq = dx * dx + dy * dy;
+      if (distSq < minDistSq) {
+        minDistSq = distSq;
+        closestX = pt.x;
+        closestY = pt.y;
+      }
+    }
+
+    const inside = this.pointInPolygon(circle.x, circle.y, points);
+    if (!inside && minDistSq >= circle.radius * circle.radius) {
+      return null;
+    }
+
+    const dx = circle.x - closestX;
+    const dy = circle.y - closestY;
+    const dist = Math.sqrt(minDistSq);
+
+    if (dist > 0.0001) {
+      const sign = inside ? -1 : 1;
+      const nx = (dx / dist) * sign;
+      const ny = (dy / dist) * sign;
+      const penetration = inside ? circle.radius + dist : circle.radius - dist;
+      return { nx, ny, penetration };
+    }
+
+    return { nx: 0, ny: -1, penetration: circle.radius };
+  },
 };
 
 function checkCollisions() {
@@ -742,6 +1149,138 @@ function checkCollisions() {
         }
       }
     }
+  }
+
+  resolvePlayerCollisions();
+}
+
+function resolvePlayerCollisions() {
+  const player = GameState.player;
+  if (!player) return;
+
+  let touchedRock = false;
+  let touchedWater = false;
+
+  // 1. Keep player within single-screen playable bounds
+  const minX = player.radius + 8;
+  const maxX = CONFIG.WIDTH - player.radius - 8;
+  const minY = CONFIG.HUD_TOP_CLEARANCE + player.radius;
+  const maxY = CONFIG.HEIGHT - player.radius - 8;
+
+  if (player.x < minX) {
+    player.x = minX;
+    if (player.vx < 0) player.vx = 0;
+  } else if (player.x > maxX) {
+    player.x = maxX;
+    if (player.vx > 0) player.vx = 0;
+  }
+
+  if (player.y < minY) {
+    player.y = minY;
+    if (player.vy < 0) player.vy = 0;
+  } else if (player.y > maxY) {
+    player.y = maxY;
+    if (player.vy > 0) player.vy = 0;
+  }
+
+  // 2. Solid collision resolution against rocky platforms and cove cliffs
+  for (let pass = 0; pass < 2; pass++) {
+    for (const collider of GameState.colliders) {
+      if (!collider.points) continue;
+      const hit = Collision.resolveCirclePolygon(player, collider.points);
+      if (hit) {
+        touchedRock = true;
+        player.x += hit.nx * hit.penetration;
+        player.y += hit.ny * hit.penetration;
+
+        const inwardVel = player.vx * hit.nx + player.vy * hit.ny;
+        if (inwardVel < 0) {
+          player.vx -= inwardVel * hit.nx;
+          player.vy -= inwardVel * hit.ny;
+        }
+      }
+    }
+  }
+
+  if (touchedRock && player.blockedFlashTimer <= 0) {
+    player.blockedFlashTimer = 0.2;
+  }
+
+  // 3. Water hazard restrictions (tidepool basins and cascading water channels)
+  for (const pool of GameState.waterHazards.pools) {
+    const closestX = Math.max(pool.x, Math.min(player.x, pool.x + pool.width));
+    const closestY = Math.max(pool.y, Math.min(player.y, pool.y + pool.height));
+    const dx = player.x - closestX;
+    const dy = player.y - closestY;
+    const distSq = dx * dx + dy * dy;
+
+    if (distSq < player.radius * player.radius) {
+      touchedWater = true;
+      const submergedDepth = player.y - pool.y;
+
+      if (submergedDepth > 14) {
+        // Deep water hazard: splash and return safely to last dry spot
+        spawnSplashEffect(player.x, pool.y, 12);
+        player.x = player.lastSafeX;
+        player.y = player.lastSafeY;
+        player.vx = 0;
+        player.vy = 0;
+        setStatusBanner("Water Hazard — Tidepools restrict passage", "warn", 2.0);
+        break;
+      }
+
+      const dist = Math.sqrt(distSq);
+      const nx = dist > 0.001 ? dx / dist : 0;
+      const ny = dist > 0.001 ? dy / dist : -1;
+      const push = player.radius - dist;
+
+      player.x += nx * push;
+      player.y += ny * push;
+      player.vx = player.vx * CONFIG.PLAYER.WATER_DRAG + nx * CONFIG.PLAYER.WATER_REPEL_SPEED * 0.4;
+      player.vy = player.vy * CONFIG.PLAYER.WATER_DRAG + ny * CONFIG.PLAYER.WATER_REPEL_SPEED * 0.4;
+    }
+  }
+
+  for (const channel of GameState.waterHazards.channels) {
+    const pts = channel.points;
+    const limit = player.radius + channel.width * 0.45;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const closest = Collision.closestPointOnSegment(
+        player.x,
+        player.y,
+        pts[i].x,
+        pts[i].y,
+        pts[i + 1].x,
+        pts[i + 1].y
+      );
+      const dx = player.x - closest.x;
+      const dy = player.y - closest.y;
+      const distSq = dx * dx + dy * dy;
+      if (distSq < limit * limit) {
+        touchedWater = true;
+        const dist = Math.sqrt(distSq);
+        const nx = dist > 0.001 ? dx / dist : 0;
+        const ny = dist > 0.001 ? dy / dist : -1;
+        const push = limit - dist;
+
+        player.x += nx * push;
+        player.y += ny * push;
+        player.vx = player.vx * CONFIG.PLAYER.WATER_DRAG + nx * CONFIG.PLAYER.WATER_REPEL_SPEED * 0.35;
+        player.vy = player.vy * CONFIG.PLAYER.WATER_DRAG + ny * CONFIG.PLAYER.WATER_REPEL_SPEED * 0.35;
+      }
+    }
+  }
+
+  player.inWaterHazard = touchedWater;
+  if (touchedWater) {
+    if (player.hazardFlashTimer <= 0) {
+      spawnSplashEffect(player.x, player.y + player.radius * 0.4, 8);
+      setStatusBanner("Water Hazard — Keep clear of tidepools & cascades", "warn", 1.8);
+    }
+    player.hazardFlashTimer = 0.35;
+  } else if (!touchedRock) {
+    player.lastSafeX = player.x;
+    player.lastSafeY = player.y;
   }
 }
 
@@ -1303,27 +1842,287 @@ function renderGrid(ctx) {
 }
 
 function renderWorld(ctx) {
+  renderHeliostats(ctx);
+  renderPlayer(ctx);
+  renderEffects(ctx);
+
   for (const entity of GameState.entities) {
     if (typeof entity.render === "function") {
       entity.render(ctx);
     }
   }
 
-  // Subtle pointer reticle to confirm live canvas input coordinates
+  // Interactive pointer reticle (highlights when hovering over a mirror)
   if (Input.pointer.inside) {
+    const hoveringMirror = Boolean(GameState.hoveredHeliostatId);
     ctx.save();
-    ctx.strokeStyle = Input.pointer.isDown ? CONFIG.COLORS.accent : "rgba(255, 240, 195, 0.55)";
-    ctx.lineWidth = 1.5;
+    ctx.strokeStyle = hoveringMirror
+      ? CONFIG.COLORS.accent
+      : Input.pointer.isDown
+        ? "#72f5d4"
+        : "rgba(255, 240, 195, 0.5)";
+    ctx.lineWidth = hoveringMirror ? 2 : 1.5;
     ctx.beginPath();
-    ctx.arc(Input.pointer.x, Input.pointer.y, Input.pointer.isDown ? 10 : 14, 0, Math.PI * 2);
+    ctx.arc(
+      Input.pointer.x,
+      Input.pointer.y,
+      hoveringMirror ? 18 : Input.pointer.isDown ? 10 : 13,
+      0,
+      Math.PI * 2
+    );
     ctx.stroke();
+
+    if (hoveringMirror) {
+      ctx.beginPath();
+      ctx.arc(Input.pointer.x, Input.pointer.y, 3, 0, Math.PI * 2);
+      ctx.fillStyle = CONFIG.COLORS.accent;
+      ctx.fill();
+    }
     ctx.restore();
   }
 }
 
+function renderHeliostats(ctx) {
+  const t = GameState.elapsedTime;
+  const player = GameState.player;
+
+  for (const h of GameState.heliostats) {
+    const isSelected = h.id === GameState.selectedHeliostatId;
+    const isHovered = h.id === GameState.hoveredHeliostatId;
+    const isNearby = h.id === GameState.nearbyHeliostatId;
+
+    ctx.save();
+
+    // Soft interaction zone ring when player is near or mirror is selected
+    if (isNearby || isSelected) {
+      ctx.save();
+      ctx.strokeStyle = isNearby
+        ? "rgba(114, 245, 212, 0.32)"
+        : "rgba(246, 185, 77, 0.24)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 6]);
+      ctx.beginPath();
+      ctx.arc(h.x, h.pivotY, CONFIG.HELIOSTAT.INTERACT_RADIUS, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Subtle tether from player to nearby station
+    if (isNearby && player) {
+      ctx.save();
+      ctx.strokeStyle = "rgba(114, 245, 212, 0.38)";
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(player.x, player.y);
+      ctx.lineTo(h.x, h.pivotY);
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Stone & bronze tripod pedestal
+    ctx.fillStyle = "#2b3944";
+    ctx.beginPath();
+    ctx.moveTo(h.x - 14, h.y + 2);
+    ctx.lineTo(h.x + 14, h.y + 2);
+    ctx.lineTo(h.x + 7, h.y - 12);
+    ctx.lineTo(h.x - 7, h.y - 12);
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = "#182128";
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+
+    // Brass support stem
+    ctx.strokeStyle = "#b58b46";
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.moveTo(h.x, h.y - 11);
+    ctx.lineTo(h.x, h.pivotY);
+    ctx.stroke();
+
+    // Selection / hover halo
+    if (isSelected || isHovered) {
+      const pulseR = 25 + Math.sin(t * 4) * 1.8;
+      ctx.strokeStyle = isSelected ? CONFIG.COLORS.accent : "rgba(255, 240, 195, 0.7)";
+      ctx.lineWidth = isSelected ? 2.2 : 1.5;
+      ctx.beginPath();
+      ctx.arc(h.x, h.pivotY, pulseR, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Rotating heliostat mirror assembly
+    ctx.save();
+    ctx.translate(h.x, h.pivotY);
+    ctx.rotate(h.angle);
+
+    // Mirror backing plate
+    ctx.fillStyle = "#3a4b57";
+    ctx.beginPath();
+    ctx.roundRect(-20, -4, 40, 7, 3);
+    ctx.fill();
+
+    // Reflective glass face (aligned along top edge of mirror blade)
+    const mirrorGrad = ctx.createLinearGradient(-18, -5, 18, -5);
+    mirrorGrad.addColorStop(0, "#a8e6f0");
+    mirrorGrad.addColorStop(0.5, h.engaged ? "#fff8d6" : "#dff8fc");
+    mirrorGrad.addColorStop(1, "#9ad8e6");
+    ctx.fillStyle = mirrorGrad;
+    ctx.beginPath();
+    ctx.roundRect(-18, -7, 36, 4, 2);
+    ctx.fill();
+
+    // Subtle mirror normal aiming tick
+    ctx.strokeStyle = h.engaged ? "rgba(255, 232, 150, 0.85)" : "rgba(190, 242, 248, 0.45)";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(0, -8);
+    ctx.lineTo(0, -24);
+    ctx.stroke();
+
+    ctx.restore();
+
+    // Center gimbal pivot node
+    ctx.fillStyle = h.engaged ? "#72f5d4" : "#f6b94d";
+    ctx.beginPath();
+    ctx.arc(h.x, h.pivotY, 4.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#18222a";
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Angle & interaction badge when selected or nearby
+    if (isSelected || isNearby) {
+      const deg = Math.round(((h.angle * 180) / Math.PI + 360) % 360);
+      const label = isNearby
+        ? `${deg}° • [Space/F] ${h.engaged ? "Standby" : "Engage"}`
+        : `${deg}°`;
+      ctx.font = "600 11px 'Consolas', 'Courier New', monospace";
+      const textWidth = ctx.measureText(label).width;
+      const pillW = textWidth + 14;
+      const pillY = h.pivotY - 40;
+
+      ctx.fillStyle = "rgba(10, 18, 26, 0.78)";
+      ctx.beginPath();
+      ctx.roundRect(h.x - pillW / 2, pillY - 10, pillW, 20, 6);
+      ctx.fill();
+
+      ctx.strokeStyle = isNearby ? "rgba(114, 245, 212, 0.6)" : "rgba(246, 185, 77, 0.5)";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      ctx.fillStyle = isNearby ? "#b9fff0" : "#ffe6ad";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label, h.x, pillY);
+    }
+
+    ctx.restore();
+  }
+}
+
+function renderPlayer(ctx) {
+  const player = GameState.player;
+  if (!player) return;
+
+  const t = GameState.elapsedTime;
+  const bobY = Math.sin(player.bobPhase) * 2.2;
+  const drawX = player.x;
+  const drawY = player.y + bobY;
+
+  ctx.save();
+
+  // Hazard or rock-bump aura ring
+  if (player.hazardFlashTimer > 0) {
+    ctx.strokeStyle = `rgba(90, 228, 255, ${player.hazardFlashTimer * 2})`;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.arc(drawX, drawY, player.radius + 7, 0, Math.PI * 2);
+    ctx.stroke();
+  } else if (player.blockedFlashTimer > 0) {
+    ctx.strokeStyle = `rgba(246, 185, 77, ${player.blockedFlashTimer * 2.5})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(drawX, drawY, player.radius + 4, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  // Soft solar glow
+  const glow = ctx.createRadialGradient(drawX, drawY, 2, drawX, drawY, player.radius * 2.1);
+  glow.addColorStop(0, "rgba(255, 232, 160, 0.45)");
+  glow.addColorStop(1, "rgba(255, 232, 160, 0)");
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(drawX, drawY, player.radius * 2.1, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Rotating outer gimbal ring
+  ctx.save();
+  ctx.translate(drawX, drawY);
+  ctx.rotate(t * 1.1);
+  ctx.strokeStyle = "#d9a94e";
+  ctx.lineWidth = 2.4;
+  ctx.beginPath();
+  ctx.arc(0, 0, player.radius - 1, 0.25, Math.PI - 0.25);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.arc(0, 0, player.radius - 1, Math.PI + 0.25, Math.PI * 2 - 0.25);
+  ctx.stroke();
+  ctx.restore();
+
+  // Surveyor chassis body
+  ctx.fillStyle = "#1f2e3b";
+  ctx.beginPath();
+  ctx.arc(drawX, drawY, player.radius - 4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = "#f6b94d";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+
+  // Luminous solar core & directional visor
+  ctx.fillStyle = player.inWaterHazard ? "#7df0ff" : "#72f5d4";
+  ctx.beginPath();
+  ctx.arc(drawX, drawY, 5.5, 0, Math.PI * 2);
+  ctx.fill();
+
+  const dirX = Math.cos(player.facingAngle) * 8;
+  const dirY = Math.sin(player.facingAngle) * 8;
+  ctx.fillStyle = "#fff5d6";
+  ctx.beginPath();
+  ctx.arc(drawX + dirX, drawY + dirY, 2.4, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.restore();
+}
+
+function renderEffects(ctx) {
+  ctx.save();
+
+  for (const ring of GameState.effects.pulses) {
+    const alpha = Math.max(0, ring.life / ring.maxLife);
+    ctx.globalAlpha = alpha;
+    ctx.strokeStyle = ring.color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(ring.x, ring.y, ring.radius, 0, Math.PI * 2);
+    ctx.stroke();
+  }
+
+  ctx.globalAlpha = 1;
+  for (const drop of GameState.effects.splashes) {
+    const alpha = Math.max(0, drop.life / drop.maxLife);
+    ctx.fillStyle = `rgba(195, 248, 255, ${alpha})`;
+    ctx.beginPath();
+    ctx.arc(drop.x, drop.y, drop.radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
+
 function renderHud(ctx) {
   ctx.save();
-  ctx.fillStyle = "rgba(10, 18, 26, 0.42)";
+  ctx.fillStyle = "rgba(10, 18, 26, 0.5)";
   ctx.beginPath();
   ctx.roundRect(14, 12, CONFIG.WIDTH - 28, 34, 8);
   ctx.fill();
@@ -1332,17 +2131,52 @@ function renderHud(ctx) {
   ctx.fillStyle = CONFIG.COLORS.textPrimary;
   ctx.textBaseline = "middle";
 
-  const levelName = GameState.currentLevel ? GameState.currentLevel.name : "No Level";
-  ctx.fillText(`HALCYON HELIOSTAT  |  ${levelName}`, 26, 29);
+  const selected = findHeliostatById(GameState.selectedHeliostatId);
+  const mirrorStatus = selected
+    ? `${selected.name} (${Math.round(((selected.angle * 180) / Math.PI + 360) % 360)}°${selected.engaged ? " • Engaged" : ""})`
+    : "No mirror selected";
 
-  ctx.font = "13px 'Consolas', 'Courier New', monospace";
+  ctx.fillText(`HALCYON HELIOSTAT  |  ${mirrorStatus}`, 26, 29);
+
+  ctx.font = "12px 'Consolas', 'Courier New', monospace";
   ctx.fillStyle = CONFIG.COLORS.textMuted;
   ctx.textAlign = "right";
   ctx.fillText(
-    `FPS: ${GameState.fps}  |  PTR: (${Math.round(Input.pointer.x)}, ${Math.round(Input.pointer.y)})  |  [P] Pause  [R] Reset`,
+    `[WASD/Arrows] Move  [Click] Select  [Q/E] Rotate  [Space/F] Interact  |  FPS: ${GameState.fps}`,
     CONFIG.WIDTH - 26,
     29
   );
+
+  // Transient status banner for interactions & water/rock warnings
+  if (GameState.statusBanner.timer > 0 && GameState.statusBanner.text) {
+    const alpha = Math.min(1, GameState.statusBanner.timer * 2);
+    const text = GameState.statusBanner.text;
+    ctx.font = "600 13px 'Segoe UI', system-ui, sans-serif";
+    const w = ctx.measureText(text).width + 28;
+    const x = CONFIG.WIDTH / 2 - w / 2;
+    const y = 56;
+
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = "rgba(10, 18, 26, 0.78)";
+    ctx.beginPath();
+    ctx.roundRect(x, y, w, 28, 8);
+    ctx.fill();
+
+    const toneColor =
+      GameState.statusBanner.tone === "warn"
+        ? "#7de8ff"
+        : GameState.statusBanner.tone === "success"
+          ? "#72f5d4"
+          : CONFIG.COLORS.accent;
+    ctx.strokeStyle = toneColor;
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    ctx.fillStyle = CONFIG.COLORS.textPrimary;
+    ctx.textAlign = "center";
+    ctx.fillText(text, CONFIG.WIDTH / 2, y + 14);
+  }
+
   ctx.restore();
 }
 
