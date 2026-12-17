@@ -1898,7 +1898,7 @@ function getEndOverlayButtons() {
     return [
       { id: "restart_game", label: "Play Again [Enter]", x: CONFIG.WIDTH / 2 - 246, y, width: 152, height: h, primary: true },
       { id: "replay", label: "Replay Finale [R]", x: CONFIG.WIDTH / 2 - 84, y, width: 132, height: h },
-      { id: "levels", label: "Levels [M]", x: CONFIG.WIDTH / 2 + 58, y, width: h === 34 ? 92 : 92, height: h },
+      { id: "levels", label: "Levels [M]", x: CONFIG.WIDTH / 2 + 58, y, width: 92, height: h },
       { id: "title", label: "Title", x: CONFIG.WIDTH / 2 + 160, y, width: 86, height: h },
     ];
   }
@@ -2360,14 +2360,25 @@ function handleLevelSelectInput() {
   }
 
   if (Input.pointer.justPressed) {
+    const closeBtn = { x: CONFIG.WIDTH / 2 - 90, y: 598, width: 180, height: 32 };
+    if (Collision.pointInRect(Input.pointer.x, Input.pointer.y, closeBtn)) {
+      gameState.levelSelectOpen = false;
+      SoundEngine.playClick();
+      return;
+    }
     const cards = getLevelSelectCardRects();
     for (let i = 0; i < cards.length; i++) {
       if (Collision.pointInRect(Input.pointer.x, Input.pointer.y, cards[i])) {
-        LevelManager.loadLevel(i);
+        if (LevelManager.loadLevel(i)) {
+          SoundEngine.playClick();
+        } else {
+          SoundEngine.playWarning();
+        }
         return;
       }
     }
     gameState.levelSelectOpen = false;
+    SoundEngine.playClick();
   }
 }
 
@@ -6877,7 +6888,11 @@ function renderLevelSelectOverlay(ctx) {
   ctx.textAlign = "center";
   ctx.fillStyle = CONFIG.COLORS.textMuted;
   ctx.font = "13px 'Segoe UI', system-ui, sans-serif";
-  ctx.fillText("Click a card or press [1-5] to load an unlocked level  •  [M] or [Esc] to resume", CONFIG.WIDTH / 2, 578);
+  ctx.fillText("Click a card or press [1-5] to load an unlocked level  •  [M] or [Esc] to return", CONFIG.WIDTH / 2, 574);
+
+  const closeBtn = { id: "close_levels", label: "Back [Esc / M]", x: CONFIG.WIDTH / 2 - 90, y: 598, width: 180, height: 32 };
+  const closeHovered = Collision.pointInRect(Input.pointer.x, Input.pointer.y, closeBtn);
+  renderHudButton(ctx, closeBtn, closeHovered, false);
   ctx.restore();
 }
 
