@@ -912,6 +912,8 @@ function createShelteredCoveLevel() {
     pressureEnabled: options.pressureEnabled ?? true,
     pressureSensitivity: options.pressureSensitivity ?? 1.0,
     requireAllActive: Boolean(options.requireAllActive),
+    sunRefractionAmp: options.sunRefractionAmp ?? 0,
+    sunRefractionFreq: options.sunRefractionFreq ?? 1.0,
     collectorDecayRate: options.collectorDecayRate ?? 0.065,
     safePressureRatio: options.safePressureRatio ?? 0.75,
     startDayProgress: options.startDayProgress ?? 0.14,
@@ -1260,6 +1262,125 @@ const LEVELS = [
       { id: "eddy-east-approach", routeName: "East Terrace Route", baseX: 895, baseY: 618, surgeX: 786, surgeY: 438, radius: 42, strength: 185, spinSpeed: 2.9, cycleDuration: 14, warningTime: 2.8, holdTime: 5.5, phase: 0.42 },
       { id: "eddy-central-saddle", routeName: "Upper Arch Pass", baseX: 640, baseY: 604, surgeX: 640, surgeY: 374, radius: 38, strength: 175, spinSpeed: -2.6, cycleDuration: 15, warningTime: 3.0, holdTime: 5.0, phase: 0.72 },
       { id: "eddy-west-rim", routeName: "West Rim Ledge", baseX: 238, baseY: 409, surgeX: 332, surgeY: 392, radius: 34, strength: 165, spinSpeed: 2.4, cycleDuration: 15, warningTime: 3.0, holdTime: 4.8, phase: 0.24 },
+    ],
+  }),
+  createShelteredCoveLevel({
+    id: 4,
+    name: "Halcyon Solstice Finale",
+    isTutorial: false,
+    pressureEnabled: true,
+    pressureSensitivity: 1.75,
+    requireAllActive: true,
+    sunRefractionAmp: 0.14,
+    sunRefractionFreq: 2.1,
+    collectorDecayRate: 0.11,
+    safePressureRatio: 0.75,
+    startDayProgress: 0.06,
+    dayDuration: 42,
+    pressureLimit: 100,
+    minIllumination: 0.76,
+    objectiveText: "Sustain all 5 collectors, avoid redline & survive the solstice cycle",
+    mirrorNodes: [
+      {
+        id: "mirror-alpha",
+        label: "Node A",
+        name: "Alpha Crest Mount",
+        x: 640,
+        y: 441,
+        platformId: "central-arch-rock",
+        mountHeight: 28,
+        angle: -Math.PI * 0.34,
+        engaged: true,
+        minAngle: -Math.PI * 0.92,
+        maxAngle: Math.PI * 0.92,
+      },
+      {
+        id: "mirror-beta",
+        label: "Node B",
+        name: "Beta East Mount",
+        x: 868,
+        y: 492,
+        platformId: "east-terrace",
+        mountHeight: 26,
+        angle: Math.PI * 0.22,
+        engaged: true,
+        minAngle: -Math.PI * 0.92,
+        maxAngle: Math.PI * 0.92,
+      },
+      {
+        id: "mirror-gamma",
+        label: "Node C",
+        name: "Gamma West Mount",
+        x: 432,
+        y: 513,
+        platformId: "west-outcrop",
+        mountHeight: 28,
+        angle: -Math.PI * 0.42,
+        engaged: true,
+        minAngle: -Math.PI * 0.92,
+        maxAngle: Math.PI * 0.92,
+      },
+      {
+        id: "mirror-delta",
+        label: "Node D",
+        name: "Delta East Rim",
+        x: 1032,
+        y: 380,
+        platformId: "upper-right-shelf",
+        mountHeight: 24,
+        angle: Math.PI * 0.3,
+        engaged: true,
+        minAngle: -Math.PI * 0.92,
+        maxAngle: Math.PI * 0.92,
+      },
+      {
+        id: "mirror-epsilon",
+        label: "Node E",
+        name: "Epsilon West Rim",
+        x: 248,
+        y: 406,
+        platformId: "upper-left-shelf",
+        mountHeight: 25,
+        angle: -Math.PI * 0.28,
+        engaged: true,
+        minAngle: -Math.PI * 0.92,
+        maxAngle: Math.PI * 0.92,
+      },
+      {
+        id: "mirror-zeta",
+        label: "Node F",
+        name: "Zeta Headland Relay",
+        x: 1204,
+        y: 262,
+        platformId: "right-headland-base",
+        mountHeight: 26,
+        angle: Math.PI * 0.36,
+        engaged: true,
+        minAngle: -Math.PI * 0.92,
+        maxAngle: Math.PI * 0.92,
+      },
+    ],
+    nodeConnections: [
+      { id: "conn-alpha-beta", fromId: "mirror-alpha", toId: "mirror-beta", enabled: true, lineOfSight: true, relayActive: false, relayBonusAwarded: false, distance: 0 },
+      { id: "conn-alpha-gamma", fromId: "mirror-alpha", toId: "mirror-gamma", enabled: true, lineOfSight: true, relayActive: false, relayBonusAwarded: false, distance: 0 },
+      { id: "conn-beta-delta", fromId: "mirror-beta", toId: "mirror-delta", enabled: true, lineOfSight: true, relayActive: false, relayBonusAwarded: false, distance: 0 },
+      { id: "conn-gamma-epsilon", fromId: "mirror-gamma", toId: "mirror-epsilon", enabled: true, lineOfSight: true, relayActive: false, relayBonusAwarded: false, distance: 0 },
+      { id: "conn-delta-zeta", fromId: "mirror-delta", toId: "mirror-zeta", enabled: true, lineOfSight: true, relayActive: false, relayBonusAwarded: false, distance: 0 },
+      { id: "conn-alpha-zeta", fromId: "mirror-alpha", toId: "mirror-zeta", enabled: true, lineOfSight: true, relayActive: false, relayBonusAwarded: false, distance: 0 },
+    ],
+    collectors: [
+      { id: "collector-west-rim", name: "West Rim Collector", pattern: "horizontal_glide", anchorX: 245, anchorY: 368, ampX: 68, ampY: 7, speed: 0.68, phase: 0.2, radius: 20, activeThreshold: 0.72, requiredIllumination: 1 },
+      { id: "collector-upper-east", name: "Upper East Collector", pattern: "orbit", anchorX: 1038, anchorY: 342, ampX: 54, ampY: 13, speed: 0.92, phase: 1.1, radius: 20, activeThreshold: 0.72, requiredIllumination: 1 },
+      { id: "collector-central-lagoon", name: "Central Lagoon Collector", pattern: "figure8", anchorX: 455, anchorY: 584, ampX: 94, ampY: 13, speed: 0.84, phase: 1.9, radius: 21, activeThreshold: 0.72, requiredIllumination: 1 },
+      { id: "collector-east-basin", name: "East Basin Collector", pattern: "horizontal_glide", anchorX: 904, anchorY: 582, ampX: 88, ampY: 10, speed: 1.04, phase: 2.8, radius: 21, activeThreshold: 0.72, requiredIllumination: 1 },
+      { id: "collector-cove-crest", name: "Cove Crest Collector", pattern: "orbit", anchorX: 640, anchorY: 356, ampX: 78, ampY: 10, speed: 0.78, phase: 0.7, radius: 19, activeThreshold: 0.72, requiredIllumination: 1 },
+    ],
+    tideEddies: [
+      { id: "eddy-west-causeway", routeName: "West Causeway", baseX: 435, baseY: 618, surgeX: 492, surgeY: 416, radius: 42, strength: 190, spinSpeed: -3.0, cycleDuration: 13, warningTime: 2.6, holdTime: 5.0, phase: 0.05 },
+      { id: "eddy-east-approach", routeName: "East Terrace Route", baseX: 895, baseY: 618, surgeX: 786, surgeY: 438, radius: 42, strength: 190, spinSpeed: 3.1, cycleDuration: 13, warningTime: 2.6, holdTime: 5.0, phase: 0.38 },
+      { id: "eddy-central-saddle", routeName: "Upper Arch Pass", baseX: 640, baseY: 604, surgeX: 640, surgeY: 374, radius: 38, strength: 185, spinSpeed: -2.8, cycleDuration: 14, warningTime: 2.8, holdTime: 4.8, phase: 0.68 },
+      { id: "eddy-west-rim", routeName: "West Rim Ledge", baseX: 238, baseY: 409, surgeX: 332, surgeY: 392, radius: 34, strength: 175, spinSpeed: 2.6, cycleDuration: 14, warningTime: 2.8, holdTime: 4.6, phase: 0.22 },
+      { id: "eddy-east-rim", routeName: "East Rim Shelf", baseX: 1038, baseY: 382, surgeX: 954, surgeY: 396, radius: 34, strength: 175, spinSpeed: -2.6, cycleDuration: 14, warningTime: 2.8, holdTime: 4.6, phase: 0.84 },
     ],
   }),
 ];
@@ -1662,8 +1783,13 @@ function updateSunFromDayProgress() {
   gameState.environment.sun.y = sunY;
   gameState.environment.sun.intensity = 0.62 + 0.38 * Math.sin(dp * Math.PI);
 
-  // Incoming light direction points straight from the sun into the sheltered cove
-  gameState.sunAngle = Math.atan2(460 - sunY, 640 - sunX);
+  // Optional atmospheric solar refraction sway for expert daylight levels
+  const swayAmp = gameState.currentLevelData?.sunRefractionAmp ?? 0;
+  const swayFreq = gameState.currentLevelData?.sunRefractionFreq ?? 1.0;
+  const refractionOffset = swayAmp > 0 ? Math.sin(dp * Math.PI * 2 * swayFreq) * swayAmp : 0;
+
+  // Incoming light direction points from the sun into the sheltered cove
+  gameState.sunAngle = Math.atan2(460 - sunY, 640 - sunX) + refractionOffset;
   gameState.sunDirection = {
     x: Math.cos(gameState.sunAngle),
     y: Math.sin(gameState.sunAngle),
@@ -1948,6 +2074,10 @@ function updateHeliostatControls(dt) {
     gameState.selectedMirrorId = gameState.mirrorNodes[4].id;
     gameState.tutorialProgress.hasSelectedMirror = true;
     spawnPulseEffect(gameState.mirrorNodes[4].x, gameState.mirrorNodes[4].pivotY, CONFIG.COLORS.accent);
+  } else if (wasKeyPressed("Digit6") && gameState.mirrorNodes[5]) {
+    gameState.selectedMirrorId = gameState.mirrorNodes[5].id;
+    gameState.tutorialProgress.hasSelectedMirror = true;
+    spawnPulseEffect(gameState.mirrorNodes[5].x, gameState.mirrorNodes[5].pivotY, CONFIG.COLORS.accent);
   } else if (wasKeyPressed("Tab") && gameState.mirrorNodes.length > 1) {
     const idx = gameState.mirrorNodes.findIndex((m) => m.id === gameState.selectedMirrorId);
     const next = gameState.mirrorNodes[(idx + 1) % gameState.mirrorNodes.length];
@@ -4933,7 +5063,7 @@ function renderHud(ctx) {
   ctx.fillStyle = CONFIG.COLORS.textMuted;
   ctx.textAlign = "center";
   ctx.fillText(
-    "[WASD/Arrows] Move  •  [Click/1-5/Tab] Select  •  [Drag/G] Reposition  •  [Q/E] Rotate  •  [Z/X] Height  •  [C] Link  •  [V] Vent",
+    "[WASD/Arrows] Move  •  [Click/1-6/Tab] Select  •  [Drag/G] Reposition  •  [Q/E] Rotate  •  [Z/X] Height  •  [C] Link  •  [V] Vent",
     CONFIG.WIDTH / 2,
     CONFIG.HEIGHT - 19
   );
