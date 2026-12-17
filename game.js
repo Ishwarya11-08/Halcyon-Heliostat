@@ -119,6 +119,15 @@ const gameState = {
   pressureEnabled: true,
   pressureGauge: 0,
   pressureLimit: 100,
+  pressureTelemetry: {
+    zone: "calm", // "calm" | "safe" | "warning" | "critical"
+    previousZone: "calm",
+    netRate: 0,
+    strainReasons: [],
+    displayNeedle: 0,
+    pulsePhase: 0,
+    warningCooldown: 0,
+  },
   tideEddies: [],
   tutorialProgress: {
     active: false,
@@ -1146,6 +1155,15 @@ const LevelManager = {
     gameState.pressureEnabled = levelDef.pressureEnabled !== false;
     gameState.pressureGauge = 0;
     gameState.pressureLimit = levelDef.pressureLimit;
+    gameState.pressureTelemetry = {
+      zone: gameState.pressureEnabled ? "safe" : "calm",
+      previousZone: gameState.pressureEnabled ? "safe" : "calm",
+      netRate: 0,
+      strainReasons: [],
+      displayNeedle: 0,
+      pulsePhase: 0,
+      warningCooldown: 0,
+    };
     gameState.illuminationLevel = 0;
     gameState.tutorialProgress = {
       active: Boolean(levelDef.isTutorial),
@@ -1989,6 +2007,7 @@ function updateSolarSystem(dt) {
     c.wasLit = c.isLit;
     c.isLit = false;
     c.litByRelay = false;
+    c.beamHitCount = 0;
     c.verifyingPaths = [];
     c.pulsePhase += dt * 3;
   }
@@ -2090,6 +2109,7 @@ function traceMirrorReflectionChain(
 
   if (hit.type === "collector" && hit.target) {
     hit.target.isLit = true;
+    hit.target.beamHitCount = (hit.target.beamHitCount || 0) + 1;
     if (isRelay) {
       hit.target.litByRelay = true;
     }
@@ -2342,36 +2362,148 @@ function updateCollectorsAndObjectives(dt) {
 
 function updatePressureSystem(dt) {
   const player = gameState.player;
+  const telemetry = gameState.pressureTelemetry;
   if (!player || gameState.mode !== "playing") return;
+
+  telemetry.pulsePhase += dt * (telemetry.zone === "critical" ? 8 : telemetry.zone === "warning" ? 4.2 : 1.8);
+  telemetry.warningCooldown = Math.max(0, telemetry.warningCooldown - dt);
 
   if (!gameState.pressureEnabled) {
     gameState.pressureGauge = 0;
+    telemetry.zone = "calm";
+    telemetry.netRate = 0;
+    telemetry.strainReasons = [];
+    telemetry.displayNeedle += (0 - telemetry.displayNeedle) * Math.min(1, dt * 8);
     return;
   }
 
-  let pressureDelta = 0;
+  let strainRate = 0;
+  let recoveryRate = 0;
+  const reasons = [];
+
+  // 1. Heliostat Network Strain: occluded, back-facing, or blocked optical links
+  let engagedCount = 0;
+  let verifiedNodes = 0;
+  let misalignedNodes = 0;
+  let rockBounceBackCount = 0;
+
+  for (const m of gameState.mirrorNodes) {
+    if (!m.engaged || !isMirrorAnchored(m)) continue;
+    engagedCount += 1;
+
+    if (m.sunOccluded || !m.receivingLight) {
+      misalignedNodes += 1;
+    } else if (m.targetVerified) {
+      verifiedNodes += 1;
+    } else if (m.reflectedRays.some((r) => r.hitType === "rock" && r.length < 210)) {
+      rockBounceBackCount += 1;
+    }
+  }
+
+  if (misalignedNodes > 0) {
+    strainRate += misalignedNodes * 2.4;
+    reasons.push("Mirror Misaligned");
+  }
+
+  // 2. Incorrect Configurations: blocked links or close-range rock reflections
+  let blockedLinks = 0;
+  for (const conn of gameState.nodeConnections) {
+    if (conn.enabled && !conn.lineOfSight) {
+      blockedLinks += 1;
+    }
+  }
+  if (blockedLinks > 0) {
+    strainRate += blockedLinks * 2.8;
+    reasons.push("Blocked Link");
+  }
+  if (rockBounceBackCount > 0) {
+    strainRate += rockBounceBackCount * 2.6;
+    reasons.push("Rock Glare");
+  }
+
+  // 3. Excessive System Load: over-concentrating beams onto saturated collectors or idle full-array load
+  const overloadedCollectors = gameState.collectors.filter(
+    (c) => (c.beamHitCount || 0) >= 2 && c.illumination >= 0.92
+  ).length;
+  if (overloadedCollectors > 0) {
+    strainRate += overloadedCollectors * 4.5;
+    reasons.push("Collector Overload");
+  } else if (engagedCount >= 3 && gameState.illuminationLevel < 0.2 && gameState.dayProgress > 0.14) {
+    strainRate += 3.8;
+    reasons.push("Excessive Load");
+  }
+
+  // 4. Low Illumination & Tidepool / Eddy Surges
+  if (gameState.dayProgress > 0.18 && !gameState.levelObjectives.maintaining) {
+    strainRate += 4.6 * (1 - gameState.illuminationLevel);
+    if (reasons.length < 2) reasons.push("Low Illumination");
+  }
 
   if (player.inWaterHazard) {
-    pressureDelta += 22;
+    strainRate += 18;
+    reasons.unshift("Water Surge");
   }
   if (player.inTideEddy) {
-    pressureDelta += 18;
+    strainRate += 14;
+    reasons.unshift("Tide Eddy");
   }
 
+  // 5. Pressure Recovery through proper mirror adjustments, balanced load & dry footing
   if (!player.inWaterHazard && !player.inTideEddy) {
-    // Vent pressure safely while clear of water hazards; higher illumination vents faster
-    pressureDelta -= 9 + gameState.illuminationLevel * 12;
+    recoveryRate += 3.5;
+  }
+  if (verifiedNodes > 0) {
+    recoveryRate += verifiedNodes * 2.6;
+  }
+  if (gameState.levelObjectives.maintaining && overloadedCollectors === 0) {
+    recoveryRate += 4.5 + gameState.illuminationLevel * 4;
+  }
+  if (engagedCount < gameState.mirrorNodes.length && gameState.levelObjectives.maintaining) {
+    // Load-shedding standby bonus when fewer mirrors are needed
+    recoveryRate += 1.8;
   }
 
-  // Insufficient illumination after dawn warm-up causes tidal pressure to creep upward
-  if (gameState.dayProgress > 0.25 && !gameState.levelObjectives.maintaining) {
-    pressureDelta += 5.5 * (1 - gameState.illuminationLevel);
-  }
+  const netRate = strainRate - recoveryRate;
+  telemetry.netRate = netRate;
+  telemetry.strainReasons = reasons.slice(0, 2);
 
   gameState.pressureGauge = Math.max(
     0,
-    Math.min(gameState.pressureLimit, gameState.pressureGauge + pressureDelta * dt)
+    Math.min(gameState.pressureLimit, gameState.pressureGauge + netRate * dt)
   );
+
+  const ratio = gameState.pressureGauge / (gameState.pressureLimit || 1);
+  telemetry.displayNeedle += (ratio - telemetry.displayNeedle) * Math.min(1, dt * 8);
+
+  telemetry.previousZone = telemetry.zone;
+  if (ratio >= 0.8) {
+    telemetry.zone = "critical";
+  } else if (ratio >= 0.55) {
+    telemetry.zone = "warning";
+  } else {
+    telemetry.zone = "safe";
+  }
+
+  if (telemetry.zone !== telemetry.previousZone && telemetry.warningCooldown <= 0) {
+    if (telemetry.zone === "critical") {
+      setStatusBanner(
+        `CRITICAL REDLINE! ${reasons[0] || "Adjust mirrors or press [V] to vent"}`,
+        "warn",
+        2.6
+      );
+      telemetry.warningCooldown = 3.0;
+    } else if (telemetry.zone === "warning" && telemetry.previousZone === "safe") {
+      setStatusBanner(
+        `Pressure Warning: ${reasons[0] || "Rebalance heliostat load"}`,
+        "warn",
+        2.0
+      );
+      telemetry.warningCooldown = 2.5;
+    } else if (telemetry.zone === "safe" && telemetry.previousZone !== "safe") {
+      setStatusBanner("Pressure Stabilized in Safe Zone", "success", 1.8);
+      telemetry.warningCooldown = 2.0;
+    }
+  }
 
   if (gameState.pressureGauge >= gameState.pressureLimit) {
     handleLifeLost("Tidal Pressure Overload!");
@@ -2382,6 +2514,8 @@ function handleLifeLost(reason) {
   const player = gameState.player;
   gameState.lives = Math.max(0, gameState.lives - 1);
   gameState.pressureGauge = 0;
+  gameState.pressureTelemetry.zone = gameState.pressureEnabled ? "safe" : "calm";
+  gameState.pressureTelemetry.displayNeedle = 0;
 
   if (player) {
     spawnSplashEffect(player.x, player.y, 14);
@@ -4412,6 +4546,9 @@ function renderHud(ctx) {
 
   ctx.fillText(`FPS ${gameState.fps}`, CONFIG.WIDTH - 26, 29);
 
+  // Central Pressure Gauge (Safe / Warning / Critical Redline dial)
+  renderCentralPressureGauge(ctx);
+
   if (gameState.tutorialProgress.active && gameState.mode === "playing") {
     renderTutorialCoachCard(ctx);
   }
@@ -4437,7 +4574,7 @@ function renderHud(ctx) {
     ctx.font = "600 13px 'Segoe UI', system-ui, sans-serif";
     const w = ctx.measureText(text).width + 28;
     const x = CONFIG.WIDTH / 2 - w / 2;
-    const y = 56;
+    const y = 144;
 
     ctx.globalAlpha = alpha;
     ctx.fillStyle = "rgba(10, 18, 26, 0.8)";
@@ -4458,6 +4595,186 @@ function renderHud(ctx) {
     ctx.fillStyle = CONFIG.COLORS.textPrimary;
     ctx.textAlign = "center";
     ctx.fillText(text, CONFIG.WIDTH / 2, y + 14);
+  }
+
+  ctx.restore();
+}
+
+function renderCentralPressureGauge(ctx) {
+  const telemetry = gameState.pressureTelemetry;
+  const enabled = gameState.pressureEnabled;
+  const zone = enabled ? telemetry.zone : "calm";
+  const needleRatio = enabled ? Math.max(0, Math.min(1, telemetry.displayNeedle)) : 0;
+
+  // Screen-edge warning vignette when pressure enters Critical Redline
+  if (enabled && zone === "critical" && gameState.mode === "playing") {
+    const pulse = 0.14 + Math.sin(telemetry.pulsePhase) * 0.08;
+    const edgeGrad = ctx.createRadialGradient(
+      CONFIG.WIDTH / 2,
+      CONFIG.HEIGHT / 2,
+      CONFIG.WIDTH * 0.34,
+      CONFIG.WIDTH / 2,
+      CONFIG.HEIGHT / 2,
+      CONFIG.WIDTH * 0.68
+    );
+    edgeGrad.addColorStop(0, "rgba(255, 68, 88, 0)");
+    edgeGrad.addColorStop(1, `rgba(255, 68, 88, ${pulse})`);
+    ctx.save();
+    ctx.fillStyle = edgeGrad;
+    ctx.fillRect(0, 0, CONFIG.WIDTH, CONFIG.HEIGHT);
+    ctx.restore();
+  }
+
+  const shakeX = zone === "critical" ? Math.sin(telemetry.pulsePhase * 5) * 1.8 : 0;
+  const shakeY = zone === "critical" ? Math.cos(telemetry.pulsePhase * 6) * 1.2 : 0;
+
+  const panelW = 186;
+  const panelH = 82;
+  const panelX = CONFIG.WIDTH / 2 - panelW / 2 + shakeX;
+  const panelY = 54 + shakeY;
+  const cx = panelX + panelW / 2;
+  const cy = panelY + 54;
+  const radius = 38;
+
+  const zoneColor =
+    zone === "critical"
+      ? "#ff5c6c"
+      : zone === "warning"
+        ? "#f6b94d"
+        : zone === "safe"
+          ? "#5be6d0"
+          : "#78c8be";
+
+  ctx.save();
+
+  // Backing instrument bezel
+  ctx.fillStyle = "rgba(10, 18, 26, 0.76)";
+  ctx.beginPath();
+  ctx.roundRect(panelX, panelY, panelW, panelH, 12);
+  ctx.fill();
+
+  const borderAlpha =
+    zone === "critical"
+      ? 0.55 + Math.sin(telemetry.pulsePhase) * 0.35
+      : zone === "warning"
+        ? 0.55
+        : 0.35;
+  ctx.strokeStyle =
+    zone === "critical"
+      ? `rgba(255, 92, 108, ${borderAlpha})`
+      : zone === "warning"
+        ? `rgba(246, 185, 77, ${borderAlpha})`
+        : "rgba(91, 230, 208, 0.35)";
+  ctx.lineWidth = zone === "critical" ? 2 : 1.3;
+  ctx.stroke();
+
+  // Semicircular Safe (0-55%), Warning (55-80%), and Critical Redline (80-100%) zones
+  const startA = Math.PI;
+  const endA = Math.PI * 2;
+  const safeEnd = startA + Math.PI * 0.55;
+  const warnEnd = startA + Math.PI * 0.8;
+
+  ctx.lineCap = "butt";
+  ctx.lineWidth = 7;
+
+  // Safe zone arc
+  ctx.strokeStyle = "rgba(91, 230, 208, 0.35)";
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, startA, safeEnd);
+  ctx.stroke();
+
+  // Warning zone arc
+  ctx.strokeStyle = "rgba(246, 185, 77, 0.42)";
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, safeEnd, warnEnd);
+  ctx.stroke();
+
+  // Critical Redline zone arc
+  ctx.strokeStyle =
+    zone === "critical"
+      ? `rgba(255, 92, 108, ${0.7 + Math.sin(telemetry.pulsePhase) * 0.28})`
+      : "rgba(255, 92, 108, 0.45)";
+  ctx.beginPath();
+  ctx.arc(cx, cy, radius, warnEnd, endA);
+  ctx.stroke();
+
+  // Active pressure sweep arc
+  if (needleRatio > 0.005) {
+    ctx.strokeStyle = zoneColor;
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.arc(cx, cy, radius, startA, startA + Math.PI * needleRatio);
+    ctx.stroke();
+  }
+
+  // Animated dial needle
+  const needleAngle = startA + Math.PI * needleRatio;
+  const nx = cx + Math.cos(needleAngle) * (radius - 4);
+  const ny = cy + Math.sin(needleAngle) * (radius - 4);
+  ctx.strokeStyle = "#f4f7fb";
+  ctx.lineWidth = 2.2;
+  ctx.lineCap = "round";
+  ctx.beginPath();
+  ctx.moveTo(cx, cy);
+  ctx.lineTo(nx, ny);
+  ctx.stroke();
+
+  // Center pivot hub
+  ctx.fillStyle = zoneColor;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 4.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Digital readout & zone indicator
+  const pctText = enabled ? `${Math.round((gameState.pressureGauge / gameState.pressureLimit) * 100)}%` : "CALM";
+  const zoneLabel =
+    zone === "critical"
+      ? "CRITICAL REDLINE"
+      : zone === "warning"
+        ? "WARNING"
+        : zone === "safe"
+          ? "SAFE"
+          : "TUTORIAL CALM";
+
+  ctx.font = "700 10px 'Consolas', 'Courier New', monospace";
+  ctx.fillStyle = zoneColor;
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(zoneLabel, cx, panelY + 11);
+
+  ctx.font = "700 11px 'Consolas', 'Courier New', monospace";
+  ctx.fillStyle = "#f4f7fb";
+  ctx.textAlign = "left";
+  ctx.fillText(pctText, panelX + 10, cy - 2);
+
+  // Net pressure trend arrow (+ strain / - recovery)
+  const rate = telemetry.netRate;
+  ctx.textAlign = "right";
+  if (enabled) {
+    const rateArrow = rate > 0.4 ? `▲+${rate.toFixed(1)}` : rate < -0.4 ? `▼${rate.toFixed(1)}` : "• 0.0";
+    ctx.fillStyle = rate > 0.4 ? "#ff8b94" : rate < -0.4 ? "#72f5d4" : "#c5d6e6";
+    ctx.fillText(rateArrow, panelX + panelW - 10, cy - 2);
+  } else {
+    ctx.fillStyle = "#72f5d4";
+    ctx.fillText("STABLE", panelX + panelW - 10, cy - 2);
+  }
+
+  // Strain or recovery cause footer inside bezel
+  ctx.font = "600 9px 'Consolas', 'Courier New', monospace";
+  ctx.textAlign = "center";
+  if (!enabled) {
+    ctx.fillStyle = "#9de8db";
+    ctx.fillText("Pressure system on standby", cx, panelY + panelH - 11);
+  } else if (telemetry.strainReasons.length > 0 && rate > 0.3) {
+    ctx.fillStyle = zone === "critical" ? "#ffb3bb" : "#ffe09a";
+    ctx.fillText(`STRAIN: ${telemetry.strainReasons.join(" • ")}`, cx, panelY + panelH - 11);
+  } else {
+    ctx.fillStyle = "#8efbe2";
+    ctx.fillText(
+      gameState.pressureGauge > 1 ? "RECOVERING • [V] Vent" : "OPTIMAL LOAD",
+      cx,
+      panelY + panelH - 11
+    );
   }
 
   ctx.restore();
