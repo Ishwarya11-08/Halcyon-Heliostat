@@ -37,6 +37,7 @@ const CONFIG = Object.freeze({
   },
   HELIOSTAT: {
     HIT_RADIUS: 28,
+    PEDESTAL_RADIUS: 18,
     INTERACT_RADIUS: 82,
     ROTATE_SPEED: 1.85,
     FINE_ROTATE_SPEED: 0.55,
@@ -123,6 +124,7 @@ const gameState = {
   mirrorNodes: [],
   nodeConnections: [],
   collectors: [],
+  environmentalSprites: [],
   selectedMirrorId: null,
   hoveredMirrorId: null,
   nearbyMirrorId: null,
@@ -791,6 +793,100 @@ function createShelteredCoveLevel() {
     },
   ];
 
+  // Moving environmental sprites (coastal shore-crabs, cove gulls, and lagoon fish)
+  const environmentalSprites = options.environmentalSprites || [
+    {
+      id: "sprite-crab-west",
+      kind: "crab",
+      x: 565,
+      y: 418,
+      vx: 42,
+      vy: 0,
+      radius: 11,
+      minX: 528,
+      maxX: 736,
+      minY: 390,
+      maxY: 435,
+      color: "#e6735a",
+      phase: 0.2,
+    },
+    {
+      id: "sprite-crab-east",
+      kind: "crab",
+      x: 828,
+      y: 468,
+      vx: -38,
+      vy: 0,
+      radius: 11,
+      minX: 794,
+      maxX: 954,
+      minY: 446,
+      maxY: 486,
+      color: "#df6852",
+      phase: 1.7,
+    },
+    {
+      id: "sprite-fish-west",
+      kind: "fish",
+      x: 340,
+      y: 634,
+      vx: 46,
+      vy: 14,
+      radius: 9,
+      minX: 262,
+      maxX: 616,
+      minY: 614,
+      maxY: 656,
+      color: "#7ae6d8",
+      phase: 0.8,
+    },
+    {
+      id: "sprite-fish-east",
+      kind: "fish",
+      x: 890,
+      y: 636,
+      vx: -48,
+      vy: -12,
+      radius: 9,
+      minX: 738,
+      maxX: 1072,
+      minY: 618,
+      maxY: 658,
+      color: "#f5c26b",
+      phase: 2.1,
+    },
+    {
+      id: "sprite-gull-1",
+      kind: "gull",
+      x: 280,
+      y: 162,
+      vx: 64,
+      vy: 12,
+      radius: 12,
+      minX: 70,
+      maxX: 1210,
+      minY: 96,
+      maxY: 224,
+      color: "#f6f8fb",
+      phase: 0.4,
+    },
+    {
+      id: "sprite-gull-2",
+      kind: "gull",
+      x: 920,
+      y: 136,
+      vx: -58,
+      vy: -10,
+      radius: 12,
+      minX: 70,
+      maxX: 1210,
+      minY: 96,
+      maxY: 224,
+      color: "#edf3f8",
+      phase: 1.9,
+    },
+  ];
+
   const playerSpawn = { x: 640, y: 344 };
 
   return {
@@ -816,6 +912,7 @@ function createShelteredCoveLevel() {
     nodeConnections,
     collectors,
     tideEddies,
+    environmentalSprites,
     playerSpawn,
     entities: [],
   };
@@ -947,6 +1044,9 @@ const LevelManager = {
     gameState.mirrorNodes = levelDef.mirrorNodes.map((m) => ({
       ...m,
       pivotY: m.y - m.mountHeight,
+      pedestalRadius: CONFIG.HELIOSTAT.PEDESTAL_RADIUS,
+      interactRadius: CONFIG.HELIOSTAT.INTERACT_RADIUS,
+      interactionZoneActive: false,
       normal: { x: Math.sin(m.angle), y: -Math.cos(m.angle) },
       receivingLight: false,
       receivingFromNodeId: null,
@@ -991,6 +1091,17 @@ const LevelManager = {
       y: eddy.baseY,
       angle: eddy.phase,
       turbulent: false,
+    }));
+
+    gameState.environmentalSprites = (levelDef.environmentalSprites || []).map((sprite) => ({
+      ...sprite,
+      bounds: {
+        x: sprite.x - sprite.radius,
+        y: sprite.y - sprite.radius,
+        width: sprite.radius * 2,
+        height: sprite.radius * 2,
+      },
+      sparkleTimer: 0,
     }));
 
     const spawn = levelDef.playerSpawn || { x: CONFIG.WIDTH / 2, y: CONFIG.HEIGHT / 2 };
@@ -1139,11 +1250,71 @@ function update(dt) {
   updatePlayerMovement(dt);
   updateHeliostatControls(dt);
   updateMovingCollectors(dt);
+  updateEnvironmentalSprites(dt);
   updateSolarSystem(dt);
   updateTideEddies(dt);
   updateCollectorsAndObjectives(dt);
   updatePressureSystem(dt);
   updateEffects(dt);
+}
+
+function updateEnvironmentalSprites(dt) {
+  const t = gameState.elapsedTime;
+
+  for (const s of gameState.environmentalSprites) {
+    s.sparkleTimer = Math.max(0, (s.sparkleTimer || 0) - dt);
+
+    if (s.kind === "crab") {
+      s.x += s.vx * dt;
+      if (s.x < s.minX) {
+        s.x = s.minX;
+        s.vx = Math.abs(s.vx);
+      } else if (s.x > s.maxX) {
+        s.x = s.maxX;
+        s.vx = -Math.abs(s.vx);
+      }
+      s.y = Math.max(s.minY, Math.min(s.maxY, s.y + Math.sin(t * 5 + s.phase) * 14 * dt));
+    } else if (s.kind === "fish") {
+      s.x += s.vx * dt;
+      s.y += (s.vy + Math.sin(t * 2.8 + s.phase) * 16) * dt;
+      if (s.x < s.minX) {
+        s.x = s.minX;
+        s.vx = Math.abs(s.vx);
+      } else if (s.x > s.maxX) {
+        s.x = s.maxX;
+        s.vx = -Math.abs(s.vx);
+      }
+      if (s.y < s.minY) {
+        s.y = s.minY;
+        s.vy = Math.abs(s.vy);
+      } else if (s.y > s.maxY) {
+        s.y = s.maxY;
+        s.vy = -Math.abs(s.vy);
+      }
+    } else if (s.kind === "gull") {
+      s.x += s.vx * dt;
+      s.y += (s.vy + Math.cos(t * 1.9 + s.phase) * 18) * dt;
+      if (s.x < s.minX) {
+        s.x = s.minX;
+        s.vx = Math.abs(s.vx);
+      } else if (s.x > s.maxX) {
+        s.x = s.maxX;
+        s.vx = -Math.abs(s.vx);
+      }
+      if (s.y < s.minY) {
+        s.y = s.minY;
+        s.vy = Math.abs(s.vy);
+      } else if (s.y > s.maxY) {
+        s.y = s.maxY;
+        s.vy = -Math.abs(s.vy);
+      }
+    }
+
+    s.bounds.x = s.x - s.radius;
+    s.bounds.y = s.y - s.radius;
+    s.bounds.width = s.radius * 2;
+    s.bounds.height = s.radius * 2;
+  }
 }
 
 function updateMovingCollectors(dt) {
@@ -1294,14 +1465,16 @@ function findValidMountPlacement(targetX, targetY, ignoreMirrorId, maxSnapDist =
     };
   }
 
-  // Ensure placement stays clear of tidepool basins and cascading water channels
+  // Ensure placement stays clear of tidepool basins and cascading water channels (AABB + segment)
+  const mountBounds = Collision.circleBounds({ x: best.x, y: best.y, radius: 14 });
   for (const pool of gameState.waterHazards.pools) {
-    if (
-      best.x >= pool.x - 8 &&
-      best.x <= pool.x + pool.width + 8 &&
-      best.y >= pool.y - 14 &&
-      best.y <= pool.y + pool.height + 10
-    ) {
+    const paddedPool = {
+      x: pool.x - 6,
+      y: pool.y - 12,
+      width: pool.width + 12,
+      height: pool.height + 20,
+    };
+    if (Collision.rectsOverlap(mountBounds, paddedPool)) {
       return { ...best, valid: false, reason: "Blocked by tidepool water" };
     }
   }
@@ -1323,18 +1496,35 @@ function findValidMountPlacement(targetX, targetY, ignoreMirrorId, maxSnapDist =
     }
   }
 
-  // Ensure minimum spacing from other mirror nodes and collectors
+  // Ensure circular clearance from other mirror nodes, collectors, and player
+  const nodeCircle = { x: best.x, y: best.y, radius: CONFIG.HELIOSTAT.MIN_NODE_SPACING * 0.5 };
   for (const m of gameState.mirrorNodes) {
     if (m.id === ignoreMirrorId) continue;
-    if (Math.hypot(best.x - m.x, best.y - m.y) < CONFIG.HELIOSTAT.MIN_NODE_SPACING) {
+    if (
+      Collision.circlesOverlap(nodeCircle, {
+        x: m.x,
+        y: m.y,
+        radius: CONFIG.HELIOSTAT.MIN_NODE_SPACING * 0.5,
+      })
+    ) {
       return { ...best, valid: false, reason: "Too close to other heliostat node" };
     }
   }
 
   for (const c of gameState.collectors) {
-    if (Math.hypot(best.x - c.x, best.y - c.y) < c.radius + 26) {
+    if (Collision.circlesOverlap({ x: best.x, y: best.y, radius: 24 }, c)) {
       return { ...best, valid: false, reason: "Too close to solar collector" };
     }
+  }
+
+  if (
+    gameState.player &&
+    Collision.circlesOverlap(
+      { x: best.x, y: best.y - 8, radius: CONFIG.HELIOSTAT.PEDESTAL_RADIUS },
+      gameState.player
+    )
+  ) {
+    return { ...best, valid: false, reason: "Clear player before placing mount" };
   }
 
   return best;
@@ -1351,15 +1541,18 @@ function updateHeliostatControls(dt) {
   const player = gameState.player;
   const ptr = Input.pointer;
 
-  // 1. Mouse-based hover, selection, and drag-repositioning
+  // 1. Mouse-based hover, selection, and drag-repositioning (circular hit-zone check)
   let hovered = null;
-  let bestHoverDist = CONFIG.HELIOSTAT.HIT_RADIUS;
+  let bestHoverDist = Infinity;
   for (const m of gameState.mirrorNodes) {
-    if (m.id === gameState.carryingMirrorId) continue;
-    const d = Math.hypot(ptr.x - m.x, ptr.y - m.pivotY);
-    if (d <= bestHoverDist) {
-      bestHoverDist = d;
-      hovered = m;
+    if (!isMirrorAnchored(m) && gameState.carryingMirrorId === m.id) continue;
+    const hitCircle = { x: m.x, y: m.pivotY, radius: CONFIG.HELIOSTAT.HIT_RADIUS };
+    if (Collision.pointInCircle(ptr.x, ptr.y, hitCircle)) {
+      const d = Math.hypot(ptr.x - m.x, ptr.y - m.pivotY);
+      if (d < bestHoverDist) {
+        bestHoverDist = d;
+        hovered = m;
+      }
     }
   }
   gameState.hoveredMirrorId = hovered ? hovered.id : null;
@@ -1431,20 +1624,8 @@ function updateHeliostatControls(dt) {
     spawnPulseEffect(next.x, next.pivotY, CONFIG.COLORS.accent);
   }
 
-  // 2. Proximity detection for player character moving between stations
-  let nearby = null;
-  if (player) {
-    let bestPlayerDist = CONFIG.HELIOSTAT.INTERACT_RADIUS;
-    for (const m of gameState.mirrorNodes) {
-      if (m.id === gameState.carryingMirrorId) continue;
-      const d = Math.hypot(player.x - m.x, player.y - m.pivotY);
-      if (d <= bestPlayerDist) {
-        bestPlayerDist = d;
-        nearby = m;
-      }
-    }
-  }
-  gameState.nearbyMirrorId = nearby ? nearby.id : null;
+  // 2. Mirror interaction zone collision check (player vs circular station zones)
+  const nearby = updateMirrorInteractionZones();
 
   // Determine active target mirror: selected via mouse, or nearby station
   const activeMirror = findMirrorById(gameState.selectedMirrorId) || nearby;
@@ -1454,7 +1635,7 @@ function updateHeliostatControls(dt) {
   if (isKeyDown("KeyQ") || isKeyDown("KeyJ")) rotateDir -= 1;
   if (isKeyDown("KeyE") || isKeyDown("KeyL")) rotateDir += 1;
 
-  if (rotateDir !== 0 && activeMirror) {
+  if (rotateDir !== 0 && activeMirror && !gameState.carryingMirrorId) {
     const fine = isKeyDown("ShiftLeft") || isKeyDown("ShiftRight");
     const rate = fine ? CONFIG.HELIOSTAT.FINE_ROTATE_SPEED : CONFIG.HELIOSTAT.ROTATE_SPEED;
     const nextAngle = activeMirror.angle + rotateDir * rate * dt;
@@ -1466,7 +1647,7 @@ function updateHeliostatControls(dt) {
   let heightDir = 0;
   if (isKeyDown("KeyZ")) heightDir -= 1;
   if (isKeyDown("KeyX")) heightDir += 1;
-  if (heightDir !== 0 && activeMirror) {
+  if (heightDir !== 0 && activeMirror && !gameState.carryingMirrorId) {
     activeMirror.mountHeight = Math.max(
       CONFIG.HELIOSTAT.MIN_MOUNT_HEIGHT,
       Math.min(CONFIG.HELIOSTAT.MAX_MOUNT_HEIGHT, activeMirror.mountHeight + heightDir * 24 * dt)
@@ -1521,12 +1702,17 @@ function updateHeliostatControls(dt) {
     );
   }
 
-  // 6. Keyboard-based interaction control (Space / F)
+  // 6. Keyboard-based interaction control (Space / F), strictly gated by interaction zone
   if (wasKeyPressed("Space") || wasKeyPressed("KeyF")) {
+    if (gameState.carryingMirrorId) {
+      setStatusBanner("Mount the carried heliostat first ([G]) before toggling", "warn", 2.0);
+      return;
+    }
+
     const interactTarget = nearby || findMirrorById(gameState.selectedMirrorId);
     if (!interactTarget) {
-      setStatusBanner("Select a mirror or move closer to a heliostat station", "info", 2.0);
-    } else if (nearby && interactTarget.id === nearby.id) {
+      setStatusBanner("Move into a heliostat interaction zone first", "info", 2.0);
+    } else if (interactTarget.interactionZoneActive && nearby && interactTarget.id === nearby.id) {
       gameState.selectedMirrorId = interactTarget.id;
       interactTarget.engaged = !interactTarget.engaged;
       spawnPulseEffect(
@@ -1540,12 +1726,41 @@ function updateHeliostatControls(dt) {
         2.0
       );
     } else {
-      setStatusBanner(`Move closer to ${interactTarget.name} to interact`, "warn", 2.0);
+      setStatusBanner(`Move into ${interactTarget.name}'s interaction zone`, "warn", 2.0);
       if (player) {
         spawnPulseEffect(interactTarget.x, interactTarget.pivotY, "rgba(246, 185, 77, 0.7)");
       }
     }
   }
+}
+
+function updateMirrorInteractionZones() {
+  const player = gameState.player;
+  let nearest = null;
+  let bestDist = Infinity;
+
+  for (const m of gameState.mirrorNodes) {
+    m.interactionZoneActive = false;
+    if (!player || !isMirrorAnchored(m)) continue;
+
+    const zone = {
+      x: m.x,
+      y: m.pivotY,
+      radius: m.interactRadius || CONFIG.HELIOSTAT.INTERACT_RADIUS,
+    };
+
+    if (Collision.circlesOverlap(player, zone)) {
+      m.interactionZoneActive = true;
+      const d = Math.hypot(player.x - zone.x, player.y - zone.y);
+      if (d < bestDist) {
+        bestDist = d;
+        nearest = m;
+      }
+    }
+  }
+
+  gameState.nearbyMirrorId = nearest ? nearest.id : null;
+  return nearest;
 }
 
 function updateNodeConnections() {
@@ -1767,9 +1982,10 @@ function castSolarRay(ox, oy, dx, dy, ignoreMirrorId) {
   let bestType = "sky";
   let bestTarget = null;
 
-  // Check rocky platform polygons
+  // Check rocky platform polygons (with AABB broadphase culling)
   for (const collider of gameState.colliders) {
     if (!collider.points) continue;
+    if (!Collision.raycastRectBounds(ox, oy, dx, dy, collider)) continue;
     const hit = Collision.raycastPolygon(ox, oy, dx, dy, collider.points);
     if (hit && hit.t < bestT) {
       bestT = hit.t;
@@ -1780,6 +1996,8 @@ function castSolarRay(ox, oy, dx, dy, ignoreMirrorId) {
 
   // Check moving solar collectors via beam-to-collector intersection detection
   for (const collector of gameState.collectors) {
+    const collectorBounds = Collision.circleBounds(collector);
+    if (!Collision.raycastRectBounds(ox, oy, dx, dy, collectorBounds)) continue;
     const hit = Collision.intersectBeamWithCollector(ox, oy, dx, dy, collector);
     if (hit && hit.t < bestT) {
       bestT = hit.t;
@@ -1796,6 +2014,15 @@ function castSolarRay(ox, oy, dx, dy, ignoreMirrorId) {
       bestT = hit.t;
       bestType = "mirror";
       bestTarget = m;
+    }
+  }
+
+  // Trigger a gentle shimmer when beams cross moving environmental sprites
+  for (const sprite of gameState.environmentalSprites) {
+    if (!Collision.raycastRectBounds(ox, oy, dx, dy, sprite.bounds)) continue;
+    const hit = Collision.raycastCircle(ox, oy, dx, dy, sprite.x, sprite.y, sprite.radius);
+    if (hit && hit.t < bestT) {
+      sprite.sparkleTimer = 0.25;
     }
   }
 
@@ -2076,6 +2303,15 @@ function spawnPulseEffect(x, y, color = CONFIG.COLORS.accent) {
  * ========================================================================== */
 
 const Collision = {
+  circleBounds(circle) {
+    return {
+      x: circle.x - circle.radius,
+      y: circle.y - circle.radius,
+      width: circle.radius * 2,
+      height: circle.radius * 2,
+    };
+  },
+
   rectsOverlap(a, b) {
     return (
       a.x < b.x + b.width &&
@@ -2092,6 +2328,12 @@ const Collision = {
     return dx * dx + dy * dy <= radiusSum * radiusSum;
   },
 
+  pointInCircle(px, py, circle) {
+    const dx = px - circle.x;
+    const dy = py - circle.y;
+    return dx * dx + dy * dy <= circle.radius * circle.radius;
+  },
+
   pointInRect(px, py, rect) {
     return (
       px >= rect.x &&
@@ -2099,6 +2341,60 @@ const Collision = {
       py >= rect.y &&
       py <= rect.y + rect.height
     );
+  },
+
+  resolveCircleOverlap(a, b, weightA = 1) {
+    const dx = a.x - b.x;
+    const dy = a.y - b.y;
+    const radiusSum = a.radius + b.radius;
+    const distSq = dx * dx + dy * dy;
+
+    if (distSq >= radiusSum * radiusSum) return null;
+
+    const dist = Math.sqrt(distSq);
+    const nx = dist > 0.0001 ? dx / dist : 0;
+    const ny = dist > 0.0001 ? dy / dist : -1;
+    const penetration = radiusSum - dist;
+    const weightB = 1 - weightA;
+
+    a.x += nx * penetration * weightA;
+    a.y += ny * penetration * weightA;
+    b.x -= nx * penetration * weightB;
+    b.y -= ny * penetration * weightB;
+
+    return { nx, ny, penetration };
+  },
+
+  resolveCircleRect(circle, rect) {
+    const closestX = Math.max(rect.x, Math.min(circle.x, rect.x + rect.width));
+    const closestY = Math.max(rect.y, Math.min(circle.y, rect.y + rect.height));
+    const dx = circle.x - closestX;
+    const dy = circle.y - closestY;
+    const distSq = dx * dx + dy * dy;
+
+    if (distSq >= circle.radius * circle.radius) return null;
+
+    const dist = Math.sqrt(distSq);
+    const nx = dist > 0.0001 ? dx / dist : 0;
+    const ny = dist > 0.0001 ? dy / dist : -1;
+    const penetration = circle.radius - dist;
+
+    return { nx, ny, penetration, closestX, closestY };
+  },
+
+  raycastRectBounds(ox, oy, dx, dy, rect, maxT = 1500) {
+    const invX = Math.abs(dx) > 1e-6 ? 1 / dx : 1e6;
+    const invY = Math.abs(dy) > 1e-6 ? 1 / dy : 1e6;
+
+    const t1 = (rect.x - ox) * invX;
+    const t2 = (rect.x + rect.width - ox) * invX;
+    const t3 = (rect.y - oy) * invY;
+    const t4 = (rect.y + rect.height - oy) * invY;
+
+    const tMin = Math.max(Math.min(t1, t2), Math.min(t3, t4));
+    const tMax = Math.min(Math.max(t1, t2), Math.max(t3, t4));
+
+    return tMax >= 0 && tMin <= tMax && tMin <= maxT;
   },
 
   closestPointOnSegment(px, py, ax, ay, bx, by) {
@@ -2260,6 +2556,8 @@ function checkCollisions() {
   }
 
   resolvePlayerCollisions();
+  resolveEnvironmentalSpriteCollisions();
+  updateMirrorInteractionZones();
 }
 
 function resolvePlayerCollisions() {
@@ -2267,6 +2565,7 @@ function resolvePlayerCollisions() {
   if (!player) return;
 
   let touchedRock = false;
+  let touchedNode = false;
   let touchedWater = false;
 
   // 1. Keep player within single-screen playable bounds
@@ -2291,10 +2590,11 @@ function resolvePlayerCollisions() {
     if (player.vy > 0) player.vy = 0;
   }
 
-  // 2. Solid collision resolution against rocky platforms and cove cliffs
+  // 2. Solid collision resolution against rocky platforms and cove cliffs (AABB broadphase + polygon)
   for (let pass = 0; pass < 2; pass++) {
+    const playerBox = Collision.circleBounds(player);
     for (const collider of gameState.colliders) {
-      if (!collider.points) continue;
+      if (!collider.points || !Collision.rectsOverlap(playerBox, collider)) continue;
       const hit = Collision.resolveCirclePolygon(player, collider.points);
       if (hit) {
         touchedRock = true;
@@ -2310,44 +2610,55 @@ function resolvePlayerCollisions() {
     }
   }
 
-  if (touchedRock && player.blockedFlashTimer <= 0) {
+  // 3. Solid circular collision between player and anchored heliostat node pedestals
+  for (const m of gameState.mirrorNodes) {
+    if (!isMirrorAnchored(m)) continue;
+    const pedestal = {
+      x: m.x,
+      y: m.y - 8,
+      radius: m.pedestalRadius || CONFIG.HELIOSTAT.PEDESTAL_RADIUS,
+    };
+    const hit = Collision.resolveCircleOverlap(player, pedestal, 1);
+    if (hit) {
+      touchedNode = true;
+      const inwardVel = player.vx * hit.nx + player.vy * hit.ny;
+      if (inwardVel < 0) {
+        player.vx -= inwardVel * hit.nx;
+        player.vy -= inwardVel * hit.ny;
+      }
+    }
+  }
+
+  if ((touchedRock || touchedNode) && player.blockedFlashTimer <= 0) {
     player.blockedFlashTimer = 0.2;
   }
 
-  // 3. Water hazard restrictions (tidepool basins and cascading water channels)
+  // 4. Water hazard restrictions (tidepool bounding boxes and cascading water channels)
+  const playerBounds = Collision.circleBounds(player);
   for (const pool of gameState.waterHazards.pools) {
-    const closestX = Math.max(pool.x, Math.min(player.x, pool.x + pool.width));
-    const closestY = Math.max(pool.y, Math.min(player.y, pool.y + pool.height));
-    const dx = player.x - closestX;
-    const dy = player.y - closestY;
-    const distSq = dx * dx + dy * dy;
+    if (!Collision.rectsOverlap(playerBounds, pool)) continue;
+    const hit = Collision.resolveCircleRect(player, pool);
+    if (!hit) continue;
 
-    if (distSq < player.radius * player.radius) {
-      touchedWater = true;
-      const submergedDepth = player.y - pool.y;
+    touchedWater = true;
+    const submergedDepth = player.y - pool.y;
 
-      if (submergedDepth > 14) {
-        // Deep water hazard: splash, pressure surge, and return to last dry spot
-        spawnSplashEffect(player.x, pool.y, 12);
-        gameState.pressureGauge = Math.min(gameState.pressureLimit, gameState.pressureGauge + 18);
-        player.x = player.lastSafeX;
-        player.y = player.lastSafeY;
-        player.vx = 0;
-        player.vy = 0;
-        setStatusBanner("Water Hazard — Tidepools restrict passage (+Pressure)", "warn", 2.0);
-        break;
-      }
-
-      const dist = Math.sqrt(distSq);
-      const nx = dist > 0.001 ? dx / dist : 0;
-      const ny = dist > 0.001 ? dy / dist : -1;
-      const push = player.radius - dist;
-
-      player.x += nx * push;
-      player.y += ny * push;
-      player.vx = player.vx * CONFIG.PLAYER.WATER_DRAG + nx * CONFIG.PLAYER.WATER_REPEL_SPEED * 0.4;
-      player.vy = player.vy * CONFIG.PLAYER.WATER_DRAG + ny * CONFIG.PLAYER.WATER_REPEL_SPEED * 0.4;
+    if (submergedDepth > 14) {
+      // Deep water hazard: splash, pressure surge, and return to last dry spot
+      spawnSplashEffect(player.x, pool.y, 12);
+      gameState.pressureGauge = Math.min(gameState.pressureLimit, gameState.pressureGauge + 18);
+      player.x = player.lastSafeX;
+      player.y = player.lastSafeY;
+      player.vx = 0;
+      player.vy = 0;
+      setStatusBanner("Water Hazard — Tidepools restrict passage (+Pressure)", "warn", 2.0);
+      break;
     }
+
+    player.x += hit.nx * hit.penetration;
+    player.y += hit.ny * hit.penetration;
+    player.vx = player.vx * CONFIG.PLAYER.WATER_DRAG + hit.nx * CONFIG.PLAYER.WATER_REPEL_SPEED * 0.4;
+    player.vy = player.vy * CONFIG.PLAYER.WATER_DRAG + hit.ny * CONFIG.PLAYER.WATER_REPEL_SPEED * 0.4;
   }
 
   for (const channel of gameState.waterHazards.channels) {
@@ -2387,13 +2698,80 @@ function resolvePlayerCollisions() {
       setStatusBanner("Water Hazard — Keep clear of tidepools & cascades", "warn", 1.8);
     }
     player.hazardFlashTimer = 0.35;
-  } else if (!touchedRock) {
+  } else if (!touchedRock && !touchedNode) {
     player.lastSafeX = player.x;
     player.lastSafeY = player.y;
   }
 
   gameState.playerPosition.x = player.x;
   gameState.playerPosition.y = player.y;
+}
+
+function resolveEnvironmentalSpriteCollisions() {
+  const sprites = gameState.environmentalSprites;
+  const player = gameState.player;
+
+  for (let i = 0; i < sprites.length; i++) {
+    const s = sprites[i];
+
+    // Keep moving environmental sprites away from rocky platform polygons
+    if (s.kind === "crab" || s.kind === "fish") {
+      const sBox = Collision.circleBounds(s);
+      for (const collider of gameState.colliders) {
+        if (!collider.points || !Collision.rectsOverlap(sBox, collider)) continue;
+        const hit = Collision.resolveCirclePolygon(s, collider.points);
+        if (hit) {
+          s.x += hit.nx * hit.penetration;
+          s.y += hit.ny * hit.penetration;
+          if (hit.nx * s.vx < 0) s.vx = -s.vx;
+          if (hit.ny * s.vy < 0) s.vy = -s.vy;
+        }
+      }
+    }
+
+    // Prevent ground sprites from overlapping anchored heliostat node pedestals
+    if (s.kind === "crab") {
+      for (const m of gameState.mirrorNodes) {
+        if (!isMirrorAnchored(m)) continue;
+        const pedestal = {
+          x: m.x,
+          y: m.y - 8,
+          radius: m.pedestalRadius || CONFIG.HELIOSTAT.PEDESTAL_RADIUS,
+        };
+        const hit = Collision.resolveCircleOverlap(s, pedestal, 1);
+        if (hit && hit.nx * s.vx < 0) {
+          s.vx = -s.vx;
+        }
+      }
+
+      // Gentle circular separation between player and coastal crabs
+      if (player) {
+        const hit = Collision.resolveCircleOverlap(s, player, 0.7);
+        if (hit) {
+          if (hit.nx * s.vx < 0) s.vx = -s.vx;
+          const inwardPlayer = player.vx * -hit.nx + player.vy * -hit.ny;
+          if (inwardPlayer < 0) {
+            player.vx += hit.nx * 55;
+            player.vy += hit.ny * 55;
+          }
+        }
+      }
+    }
+
+    // Prevent moving environmental sprites from overlapping each other
+    for (let j = i + 1; j < sprites.length; j++) {
+      const other = sprites[j];
+      if (s.kind !== other.kind) continue;
+      const hit = Collision.resolveCircleOverlap(s, other, 0.5);
+      if (hit) {
+        s.vx = -s.vx;
+        other.vx = -other.vx;
+      }
+    }
+
+    s.bounds.x = s.x - s.radius;
+    s.bounds.y = s.y - s.radius;
+  }
 }
 
 /* ============================================================================
@@ -3344,9 +3722,94 @@ function renderCollectors(ctx) {
   }
 }
 
+function renderEnvironmentalSprites(ctx) {
+  const t = gameState.elapsedTime;
+
+  for (const s of gameState.environmentalSprites) {
+    ctx.save();
+    ctx.translate(s.x, s.y);
+
+    if (s.sparkleTimer > 0) {
+      ctx.strokeStyle = `rgba(255, 240, 175, ${s.sparkleTimer * 3})`;
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.arc(0, 0, s.radius + 4, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    const facing = s.vx >= 0 ? 1 : -1;
+    ctx.scale(facing, 1);
+
+    if (s.kind === "crab") {
+      // Shore crab legs
+      ctx.strokeStyle = "#b84e39";
+      ctx.lineWidth = 1.8;
+      for (let side = -1; side <= 1; side += 2) {
+        for (let leg = 0; leg < 3; leg++) {
+          const swing = Math.sin(t * 10 + leg + s.phase) * 2;
+          ctx.beginPath();
+          ctx.moveTo(side * (4 + leg * 2), 1);
+          ctx.lineTo(side * (8 + leg * 2), 5 + swing);
+          ctx.stroke();
+        }
+      }
+      // Shell
+      ctx.fillStyle = s.color;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 8.5, 5.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#2b1b18";
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Claws & eyes
+      ctx.fillStyle = "#f29379";
+      ctx.beginPath();
+      ctx.arc(7, -4, 2.5, 0, Math.PI * 2);
+      ctx.arc(-7, -4, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (s.kind === "fish") {
+      const tailWag = Math.sin(t * 8 + s.phase) * 3;
+      ctx.fillStyle = s.color;
+      ctx.beginPath();
+      ctx.moveTo(-7, 0);
+      ctx.lineTo(-12, -4 + tailWag);
+      ctx.lineTo(-12, 4 + tailWag);
+      ctx.closePath();
+      ctx.fill();
+
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 7.5, 4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#142730";
+      ctx.beginPath();
+      ctx.arc(4, -1, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (s.kind === "gull") {
+      const flap = Math.sin(t * 7 + s.phase) * 5.5;
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(-11, -flap);
+      ctx.quadraticCurveTo(-5, -4 - flap * 0.4, 0, 0);
+      ctx.quadraticCurveTo(5, -4 - flap * 0.4, 11, -flap);
+      ctx.stroke();
+
+      ctx.fillStyle = "#f6b94d";
+      ctx.beginPath();
+      ctx.arc(4, 1, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.restore();
+  }
+}
+
 function renderWorld(ctx) {
   renderNodeConnections(ctx);
   renderMountPlacementGuides(ctx);
+  renderEnvironmentalSprites(ctx);
   renderCollectors(ctx);
   renderMirrorNodes(ctx);
   renderPlayer(ctx);
