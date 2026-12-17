@@ -714,25 +714,43 @@ function createShelteredCoveLevel() {
     {
       id: "collector-west-rim",
       name: "West Rim Collector",
-      x: 238,
-      y: 386,
-      radius: 20,
+      pattern: "horizontal_glide",
+      anchorX: 245,
+      anchorY: 368,
+      ampX: 62,
+      ampY: 5,
+      speed: 0.52,
+      phase: 0.2,
+      radius: 21,
+      activeThreshold: 0.55,
       requiredIllumination: 1,
     },
     {
       id: "collector-central-lagoon",
       name: "Central Lagoon Collector",
-      x: 438,
-      y: 592,
+      pattern: "figure8",
+      anchorX: 432,
+      anchorY: 584,
+      ampX: 82,
+      ampY: 11,
+      speed: 0.45,
+      phase: 1.0,
       radius: 22,
+      activeThreshold: 0.55,
       requiredIllumination: 1,
     },
     {
       id: "collector-east-basin",
       name: "East Basin Collector",
-      x: 912,
-      y: 594,
+      pattern: "orbit",
+      anchorX: 904,
+      anchorY: 580,
+      ampX: 74,
+      ampY: 14,
+      speed: 0.5,
+      phase: 2.2,
       radius: 22,
+      activeThreshold: 0.55,
       requiredIllumination: 1,
     },
   ];
@@ -807,23 +825,64 @@ const LEVELS = [
   createShelteredCoveLevel({
     id: 1,
     name: "Sheltered Cove Tidepools",
-    startDayProgress: 0.16,
-    dayDuration: 150,
+    startDayProgress: 0.08,
+    dayDuration: 68,
     pressureLimit: 100,
+    minIllumination: 0.55,
     eastTerraceEngaged: true,
-    objectiveText: "Activate all 3 solar tidepool collectors",
+    objectiveText: "Maintain cove illumination (55%+) through the daylight cycle",
   }),
   createShelteredCoveLevel({
     id: 2,
     name: "High Tide Convergence",
-    startDayProgress: 0.24,
-    dayDuration: 120,
+    startDayProgress: 0.1,
+    dayDuration: 58,
     pressureLimit: 85,
-    objectiveText: "Stabilize all 3 high-tide collectors under rising pressure",
+    minIllumination: 0.6,
+    objectiveText: "Maintain 60%+ illumination across faster tidal collectors",
     collectors: [
-      { id: "collector-west-rim", name: "West Rim Collector", x: 238, y: 386, radius: 19, requiredIllumination: 1 },
-      { id: "collector-east-terrace-pool", name: "Upper East Collector", x: 1042, y: 358, radius: 19, requiredIllumination: 1 },
-      { id: "collector-central-lagoon", name: "Central Lagoon Collector", x: 540, y: 594, radius: 21, requiredIllumination: 1 },
+      {
+        id: "collector-west-rim",
+        name: "West Rim Collector",
+        pattern: "horizontal_glide",
+        anchorX: 245,
+        anchorY: 368,
+        ampX: 68,
+        ampY: 6,
+        speed: 0.65,
+        phase: 0.4,
+        radius: 20,
+        activeThreshold: 0.6,
+        requiredIllumination: 1,
+      },
+      {
+        id: "collector-upper-east",
+        name: "Upper East Collector",
+        pattern: "orbit",
+        anchorX: 1038,
+        anchorY: 342,
+        ampX: 50,
+        ampY: 11,
+        speed: 0.62,
+        phase: 1.4,
+        radius: 20,
+        activeThreshold: 0.6,
+        requiredIllumination: 1,
+      },
+      {
+        id: "collector-central-lagoon",
+        name: "Central Lagoon Collector",
+        pattern: "figure8",
+        anchorX: 465,
+        anchorY: 584,
+        ampX: 94,
+        ampY: 12,
+        speed: 0.58,
+        phase: 2.3,
+        radius: 21,
+        activeThreshold: 0.6,
+        requiredIllumination: 1,
+      },
     ],
     tideEddies: [
       { id: "eddy-west-rim", baseX: 238, baseY: 409, radius: 32, strength: 115, spinSpeed: 2.6, driftAmp: 28, driftSpeed: 0.85, phase: 0.2 },
@@ -861,6 +920,10 @@ const LevelManager = {
       collectorsRequired: levelDef.objectives.collectorsRequired,
       collectorsActivated: 0,
       minIllumination: levelDef.objectives.minIllumination,
+      maintaining: false,
+      sustainedTime: 0,
+      trackedTime: 0,
+      sustainedRatio: 1,
       completed: false,
     };
 
@@ -906,9 +969,19 @@ const LevelManager = {
 
     gameState.collectors = levelDef.collectors.map((c) => ({
       ...c,
+      x: c.anchorX ?? c.x ?? 640,
+      y: c.anchorY ?? c.y ?? 500,
+      illumination: 0,
       charge: 0,
       isLit: false,
+      wasLit: false,
+      litByRelay: false,
+      active: false,
       activated: false,
+      activationBonusAwarded: false,
+      hitBurstTimer: 0,
+      spinAngle: 0,
+      verifyingPaths: [],
       pulsePhase: Math.random() * Math.PI * 2,
     }));
 
@@ -1065,11 +1138,42 @@ function update(dt) {
 
   updatePlayerMovement(dt);
   updateHeliostatControls(dt);
+  updateMovingCollectors(dt);
   updateSolarSystem(dt);
   updateTideEddies(dt);
   updateCollectorsAndObjectives(dt);
   updatePressureSystem(dt);
   updateEffects(dt);
+}
+
+function updateMovingCollectors(dt) {
+  const t = gameState.elapsedTime;
+
+  for (const c of gameState.collectors) {
+    const theta = t * (c.speed || 0.5) + (c.phase || 0);
+    const ax = c.anchorX ?? c.x;
+    const ay = c.anchorY ?? c.y;
+    const ampX = c.ampX ?? 0;
+    const ampY = c.ampY ?? 0;
+
+    if (c.pattern === "horizontal_glide") {
+      c.x = ax + Math.sin(theta) * ampX;
+      c.y = ay + Math.cos(theta * 2) * ampY;
+    } else if (c.pattern === "figure8") {
+      c.x = ax + Math.sin(theta) * ampX;
+      c.y = ay + Math.sin(theta * 2) * ampY;
+    } else if (c.pattern === "orbit") {
+      c.x = ax + Math.cos(theta) * ampX;
+      c.y = ay + Math.sin(theta) * ampY;
+    } else {
+      c.x = ax;
+      c.y = ay + Math.sin(theta) * ampY;
+    }
+
+    c.hitBurstTimer = Math.max(0, (c.hitBurstTimer || 0) - dt);
+    const spinRate = c.isLit ? 2.6 : c.active ? 1.4 : 0.45;
+    c.spinAngle = (c.spinAngle || 0) + spinRate * dt;
+  }
 }
 
 function updateSunFromDayProgress() {
@@ -1503,7 +1607,9 @@ function updateSolarSystem(dt) {
   }
 
   for (const c of gameState.collectors) {
+    c.wasLit = c.isLit;
     c.isLit = false;
+    c.litByRelay = false;
     c.verifyingPaths = [];
     c.pulsePhase += dt * 3;
   }
@@ -1529,15 +1635,6 @@ function updateSolarSystem(dt) {
       if (m.engaged) {
         traceMirrorReflectionChain(m, inc.x, inc.y, 0, new Set([m.id]), false, null, m.label);
       }
-    }
-  }
-
-  // Dusk check if day cycle completes before objectives
-  if (gameState.dayProgress >= 1 && !gameState.levelObjectives.completed) {
-    handleLifeLost("Nightfall Reached!");
-    if (gameState.mode === "playing") {
-      gameState.dayProgress = gameState.currentLevelData?.startDayProgress ?? 0.14;
-      updateSunFromDayProgress();
     }
   }
 }
@@ -1614,6 +1711,9 @@ function traceMirrorReflectionChain(
 
   if (hit.type === "collector" && hit.target) {
     hit.target.isLit = true;
+    if (isRelay) {
+      hit.target.litByRelay = true;
+    }
     hit.target.verifyingPaths.push(pathLabel);
     rayRecord.verified = true;
     verifiedResult = { verified: true, targetName: hit.target.name };
@@ -1678,9 +1778,9 @@ function castSolarRay(ox, oy, dx, dy, ignoreMirrorId) {
     }
   }
 
-  // Check collectors
+  // Check moving solar collectors via beam-to-collector intersection detection
   for (const collector of gameState.collectors) {
-    const hit = Collision.raycastCircle(ox, oy, dx, dy, collector.x, collector.y, collector.radius);
+    const hit = Collision.intersectBeamWithCollector(ox, oy, dx, dy, collector);
     if (hit && hit.t < bestT) {
       bestT = hit.t;
       bestType = "collector";
@@ -1742,41 +1842,56 @@ function updateTideEddies(dt) {
 }
 
 function updateCollectorsAndObjectives(dt) {
-  let chargeSum = 0;
+  let illumSum = 0;
   let litCount = 0;
-  let activatedCount = 0;
+  let activeCount = 0;
+  const sunIntensity = gameState.environment.sun.intensity ?? 1;
 
   for (const collector of gameState.collectors) {
-    if (collector.activated) {
-      collector.charge = collector.requiredIllumination;
-    } else if (collector.isLit) {
+    if (collector.isLit) {
       litCount += 1;
-      collector.charge = Math.min(collector.requiredIllumination, collector.charge + dt * 0.65);
+      if (!collector.wasLit) {
+        collector.hitBurstTimer = 0.42;
+        spawnPulseEffect(collector.x, collector.y, "#ffe89c");
+      }
+      const relayBoost = collector.litByRelay ? 1.35 : 1.0;
+      collector.illumination = Math.min(
+        1,
+        collector.illumination + dt * 0.52 * relayBoost * Math.max(0.75, sunIntensity)
+      );
     } else {
-      collector.charge = Math.max(0, collector.charge - dt * 0.12);
+      collector.illumination = Math.max(0, collector.illumination - dt * 0.065);
     }
 
-    if (!collector.activated && collector.charge >= collector.requiredIllumination) {
-      collector.activated = true;
-      gameState.score += 250;
+    collector.charge = collector.illumination;
+
+    const wasActive = collector.active;
+    collector.active = collector.illumination >= (collector.activeThreshold ?? 0.55);
+    collector.activated = collector.active;
+
+    if (!wasActive && collector.active) {
       spawnPulseEffect(collector.x, collector.y, "#72f5d4");
-      setStatusBanner(`${collector.name} Stabilized! (+250)`, "success", 2.2);
+      if (!collector.activationBonusAwarded) {
+        collector.activationBonusAwarded = true;
+        gameState.score += 200;
+        setStatusBanner(`${collector.name} Active! (+200)`, "success", 2.0);
+      }
     }
 
-    if (collector.activated) {
-      activatedCount += 1;
+    if (collector.active) {
+      activeCount += 1;
     }
-    chargeSum += collector.charge / (collector.requiredIllumination || 1);
+    illumSum += collector.illumination;
   }
 
   // Smoothly update overall cove illuminationLevel (0..1)
   const targetIllumination =
-    gameState.collectors.length > 0 ? chargeSum / gameState.collectors.length : 0;
+    gameState.collectors.length > 0 ? illumSum / gameState.collectors.length : 0;
   gameState.illuminationLevel += (targetIllumination - gameState.illuminationLevel) * Math.min(1, dt * 6);
 
   // Award continuous score ticks while beams illuminate collectors
   if (litCount > 0) {
-    gameState.scoreAccumulator += litCount * 10 * dt;
+    gameState.scoreAccumulator += litCount * 12 * dt;
     if (gameState.scoreAccumulator >= 1) {
       const whole = Math.floor(gameState.scoreAccumulator);
       gameState.score += whole;
@@ -1784,25 +1899,49 @@ function updateCollectorsAndObjectives(dt) {
     }
   }
 
-  // Update levelObjectives & check completion
-  gameState.levelObjectives.collectorsActivated = activatedCount;
-  if (
-    !gameState.levelObjectives.completed &&
-    activatedCount >= gameState.levelObjectives.collectorsRequired &&
-    gameState.illuminationLevel >= gameState.levelObjectives.minIllumination
-  ) {
-    gameState.levelObjectives.completed = true;
-    const pressureMargin = Math.max(0, gameState.pressureLimit - gameState.pressureGauge);
-    const bonus = 500 + Math.round(pressureMargin * 3);
-    gameState.score += bonus;
+  // Track whether sufficient illumination is maintained across the daylight cycle
+  const obj = gameState.levelObjectives;
+  obj.collectorsActivated = activeCount;
+  obj.maintaining = gameState.illuminationLevel >= obj.minIllumination;
 
-    const nextLevelNum = gameState.currentLevel + 1;
-    if (nextLevelNum <= LEVELS.length && !gameState.unlockedLevels.includes(nextLevelNum)) {
-      gameState.unlockedLevels.push(nextLevelNum);
+  // Give a brief dawn warm-up window (first 16% of daylight) before scoring stability ratio
+  if (gameState.dayProgress >= 0.16) {
+    obj.trackedTime += dt;
+    if (obj.maintaining) {
+      obj.sustainedTime += dt;
     }
+    obj.sustainedRatio = obj.trackedTime > 0 ? obj.sustainedTime / obj.trackedTime : 1;
+  }
 
-    gameState.mode = "level_complete";
-    setStatusBanner(`Cove Stabilized! +${bonus} Bonus`, "success", 3.5);
+  // Evaluate daylight cycle completion when the sun reaches dusk
+  if (gameState.dayProgress >= 1 && !obj.completed && gameState.mode === "playing") {
+    const sufficientAtDusk = gameState.illuminationLevel >= obj.minIllumination;
+    const sustainedEnough = obj.sustainedRatio >= 0.45;
+
+    if (sufficientAtDusk && sustainedEnough) {
+      obj.completed = true;
+      const pressureMargin = Math.max(0, gameState.pressureLimit - gameState.pressureGauge);
+      const stabilityBonus = Math.round(obj.sustainedRatio * 400);
+      const bonus = 400 + stabilityBonus + Math.round(pressureMargin * 2);
+      gameState.score += bonus;
+
+      const nextLevelNum = gameState.currentLevel + 1;
+      if (nextLevelNum <= LEVELS.length && !gameState.unlockedLevels.includes(nextLevelNum)) {
+        gameState.unlockedLevels.push(nextLevelNum);
+      }
+
+      gameState.mode = "level_complete";
+      setStatusBanner(`Daylight Cycle Stabilized! +${bonus} Bonus`, "success", 3.5);
+    } else {
+      handleLifeLost("Insufficient Illumination Through Daylight Cycle!");
+      if (gameState.mode === "playing") {
+        gameState.dayProgress = gameState.currentLevelData?.startDayProgress ?? 0.08;
+        obj.sustainedTime = 0;
+        obj.trackedTime = 0;
+        obj.sustainedRatio = 1;
+        updateSunFromDayProgress();
+      }
+    }
   }
 }
 
@@ -1824,9 +1963,9 @@ function updatePressureSystem(dt) {
     pressureDelta -= 9 + gameState.illuminationLevel * 12;
   }
 
-  // Slight late-day tidal pressure build when cove illumination is low
-  if (gameState.dayProgress > 0.65) {
-    pressureDelta += 3.2 * (1 - gameState.illuminationLevel);
+  // Insufficient illumination after dawn warm-up causes tidal pressure to creep upward
+  if (gameState.dayProgress > 0.25 && !gameState.levelObjectives.maintaining) {
+    pressureDelta += 5.5 * (1 - gameState.illuminationLevel);
   }
 
   gameState.pressureGauge = Math.max(
@@ -2071,6 +2210,17 @@ const Collision = {
       return { t, x: ox + dx * t, y: oy + dy * t };
     }
     return null;
+  },
+
+  intersectBeamWithCollector(ox, oy, dx, dy, collector) {
+    const hit = this.raycastCircle(ox, oy, dx, dy, collector.x, collector.y, collector.radius);
+    if (!hit) return null;
+    return {
+      t: hit.t,
+      x: hit.x,
+      y: hit.y,
+      collector,
+    };
   },
 
   isSegmentBlockedByPolygons(ax, ay, bx, by, colliders) {
@@ -3039,19 +3189,72 @@ function renderSolarBeams(ctx) {
   ctx.restore();
 }
 
+function renderCollectorTrajectory(ctx, c) {
+  const ax = c.anchorX ?? c.x;
+  const ay = c.anchorY ?? c.y;
+  const ampX = c.ampX ?? 0;
+  const ampY = c.ampY ?? 0;
+  if (ampX === 0 && ampY === 0) return;
+
+  ctx.save();
+  ctx.strokeStyle = c.active ? "rgba(114, 245, 212, 0.22)" : "rgba(197, 214, 230, 0.16)";
+  ctx.lineWidth = 1.2;
+  ctx.setLineDash([4, 6]);
+  ctx.beginPath();
+
+  const steps = 32;
+  for (let i = 0; i <= steps; i++) {
+    const theta = (i / steps) * Math.PI * 2;
+    let px = ax;
+    let py = ay;
+    if (c.pattern === "horizontal_glide") {
+      px = ax + Math.sin(theta) * ampX;
+      py = ay + Math.cos(theta * 2) * ampY;
+    } else if (c.pattern === "figure8") {
+      px = ax + Math.sin(theta) * ampX;
+      py = ay + Math.sin(theta * 2) * ampY;
+    } else if (c.pattern === "orbit") {
+      px = ax + Math.cos(theta) * ampX;
+      py = ay + Math.sin(theta) * ampY;
+    } else {
+      py = ay + Math.sin(theta) * ampY;
+    }
+    if (i === 0) ctx.moveTo(px, py);
+    else ctx.lineTo(px, py);
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
 function renderCollectors(ctx) {
   const t = gameState.elapsedTime;
 
   for (const c of gameState.collectors) {
-    const pct = Math.max(0, Math.min(1, c.charge / (c.requiredIllumination || 1)));
+    renderCollectorTrajectory(ctx, c);
+
+    const pct = Math.max(0, Math.min(1, c.illumination ?? 0));
+    const threshold = c.activeThreshold ?? 0.55;
 
     ctx.save();
 
-    // Outer ambient glow when receiving light or stabilized
-    if (c.isLit || c.activated) {
-      const glowR = c.radius * (1.8 + Math.sin(t * 4 + c.pulsePhase) * 0.15);
+    // Impact burst ring when beam first hits
+    if (c.hitBurstTimer > 0) {
+      const burstProgress = 1 - c.hitBurstTimer / 0.42;
+      ctx.strokeStyle = `rgba(255, 240, 170, ${1 - burstProgress})`;
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(c.x, c.y, c.radius + 6 + burstProgress * 18, 0, Math.PI * 2);
+      ctx.stroke();
+    }
+
+    // Outer ambient glow when receiving light or active
+    if (c.isLit || c.active) {
+      const glowR = c.radius * (c.active ? 2.0 : 1.7) + Math.sin(t * 4 + c.pulsePhase) * 3;
       const glow = ctx.createRadialGradient(c.x, c.y, 3, c.x, c.y, glowR);
-      glow.addColorStop(0, c.activated ? "rgba(114, 245, 212, 0.55)" : "rgba(255, 232, 150, 0.48)");
+      glow.addColorStop(
+        0,
+        c.active ? "rgba(114, 245, 212, 0.58)" : "rgba(255, 232, 150, 0.48)"
+      );
       glow.addColorStop(1, "rgba(114, 245, 212, 0)");
       ctx.fillStyle = glow;
       ctx.beginPath();
@@ -3064,46 +3267,78 @@ function renderCollectors(ctx) {
     ctx.beginPath();
     ctx.arc(c.x, c.y, c.radius - 3, 0, Math.PI * 2);
     ctx.fill();
-    ctx.strokeStyle = c.activated ? "#72f5d4" : c.isLit ? "#f6b94d" : "#567082";
+    ctx.strokeStyle = c.active ? "#72f5d4" : c.isLit ? "#f6b94d" : "#567082";
     ctx.lineWidth = 2.2;
     ctx.stroke();
 
-    // Charge progress arc
+    // Radial illumination progress arc
     if (pct > 0) {
-      ctx.strokeStyle = c.activated ? "#72f5d4" : "#ffe082";
+      ctx.strokeStyle = c.active ? "#72f5d4" : "#ffe082";
       ctx.lineWidth = 3.5;
       ctx.beginPath();
       ctx.arc(c.x, c.y, c.radius + 3, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * pct);
       ctx.stroke();
     }
 
-    // Inner prism core
-    ctx.fillStyle = c.activated ? "#9effea" : c.isLit ? "#fff2be" : "#446070";
+    // Rotating faceted solar prism core
+    ctx.save();
+    ctx.translate(c.x, c.y);
+    ctx.rotate(c.spinAngle || 0);
+    ctx.fillStyle = c.active ? "#9effea" : c.isLit ? "#fff2be" : "#4a6575";
     ctx.beginPath();
-    ctx.moveTo(c.x, c.y - 9);
-    ctx.lineTo(c.x + 8, c.y);
-    ctx.lineTo(c.x, c.y + 9);
-    ctx.lineTo(c.x - 8, c.y);
+    ctx.moveTo(0, -10);
+    ctx.lineTo(9, 0);
+    ctx.lineTo(0, 10);
+    ctx.lineTo(-9, 0);
     ctx.closePath();
     ctx.fill();
+    ctx.restore();
 
-    // Target verification badge when receiving beam or stabilized
-    if (c.isLit || c.activated) {
-      const badgeText = c.isLit && c.verifyingPaths?.length
-        ? `VERIFIED (${c.verifyingPaths[0]})`
-        : "STABILIZED";
-      ctx.font = "600 10px 'Consolas', 'Courier New', monospace";
-      const bw = ctx.measureText(badgeText).width + 10;
-      const by = c.y + c.radius + 14;
-      ctx.fillStyle = "rgba(10, 18, 26, 0.76)";
+    // Illumination meter bar & active state badge below collector
+    const meterW = 64;
+    const meterH = 6;
+    const meterX = c.x - meterW / 2;
+    const meterY = c.y + c.radius + 9;
+
+    ctx.fillStyle = "rgba(10, 18, 26, 0.78)";
+    ctx.beginPath();
+    ctx.roundRect(meterX - 3, meterY - 3, meterW + 6, meterH + 18, 5);
+    ctx.fill();
+
+    // Track
+    ctx.fillStyle = "rgba(255, 255, 255, 0.14)";
+    ctx.beginPath();
+    ctx.roundRect(meterX, meterY, meterW, meterH, 3);
+    ctx.fill();
+
+    // Fill
+    if (pct > 0) {
+      ctx.fillStyle = c.active ? "#72f5d4" : c.isLit ? "#f6b94d" : "#e8886f";
       ctx.beginPath();
-      ctx.roundRect(c.x - bw / 2, by - 8, bw, 16, 4);
+      ctx.roundRect(meterX, meterY, Math.max(3, meterW * pct), meterH, 3);
       ctx.fill();
-      ctx.fillStyle = c.activated ? "#8efbe2" : "#ffe8a6";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "middle";
-      ctx.fillText(badgeText, c.x, by);
     }
+
+    // Minimum active threshold tick mark
+    const tickX = meterX + meterW * threshold;
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.75)";
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(tickX, meterY - 1);
+    ctx.lineTo(tickX, meterY + meterH + 1);
+    ctx.stroke();
+
+    // State label
+    const stateLabel = c.isLit && c.verifyingPaths?.length
+      ? `${Math.round(pct * 100)}% • ${c.verifyingPaths[0]}`
+      : c.active
+        ? `ACTIVE ${Math.round(pct * 100)}%`
+        : `${Math.round(pct * 100)}% LOW`;
+    ctx.font = "600 9px 'Consolas', 'Courier New', monospace";
+    ctx.fillStyle = c.active ? "#8efbe2" : c.isLit ? "#ffe8a6" : "#f4a393";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(stateLabel, c.x, meterY + meterH + 7);
 
     ctx.restore();
   }
@@ -3467,13 +3702,14 @@ function renderHud(ctx) {
     29
   );
 
-  // Collectors, Illumination & Daylight Solar Angle readout
-  const sunDeg = Math.round(((gameState.sunAngle * 180) / Math.PI + 360) % 360);
+  // Collectors, Illumination Stability & Daylight Cycle readout
+  const minPct = Math.round((obj.minIllumination ?? 0.55) * 100);
+  const stabilityPct = Math.round((obj.sustainedRatio ?? 1) * 100);
   ctx.font = "600 12px 'Consolas', 'Courier New', monospace";
-  ctx.fillStyle = obj.completed ? "#72f5d4" : "#ffe6ad";
+  ctx.fillStyle = obj.maintaining ? "#72f5d4" : gameState.dayProgress > 0.16 ? "#ff9d8f" : "#ffe6ad";
   ctx.textAlign = "center";
   ctx.fillText(
-    `TARGETS ${obj.collectorsActivated}/${obj.collectorsRequired}  |  ILLUM ${illumPct}%  |  SUN ${sunDeg}° (${dayPct}%)`,
+    `ACTIVE ${obj.collectorsActivated}/${obj.collectorsRequired}  |  ILLUM ${illumPct}% (MIN ${minPct}%)  |  STABILITY ${stabilityPct}%  |  DAY ${dayPct}%`,
     CONFIG.WIDTH * 0.5,
     29
   );
