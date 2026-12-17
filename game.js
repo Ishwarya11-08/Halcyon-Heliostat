@@ -116,9 +116,16 @@ const gameState = {
   illuminationLevel: 0,
 
   // Pressure & Hazard Systems
+  pressureEnabled: true,
   pressureGauge: 0,
   pressureLimit: 100,
   tideEddies: [],
+  tutorialProgress: {
+    active: false,
+    hasSelectedMirror: false,
+    hasRotatedMirror: false,
+    hasIlluminatedCollector: false,
+  },
 
   // Interactive Nodes & Collectors
   mirrorNodes: [],
@@ -892,6 +899,8 @@ function createShelteredCoveLevel() {
   return {
     id: options.id || 1,
     name: options.name || "Sheltered Cove Tidepools",
+    isTutorial: Boolean(options.isTutorial),
+    pressureEnabled: options.pressureEnabled ?? true,
     startDayProgress: options.startDayProgress ?? 0.14,
     dayDuration: options.dayDuration ?? 150,
     pressureLimit: options.pressureLimit ?? 100,
@@ -921,17 +930,53 @@ function createShelteredCoveLevel() {
 const LEVELS = [
   createShelteredCoveLevel({
     id: 1,
-    name: "Sheltered Cove Tidepools",
+    name: "Sheltered Cove Tidepools (Tutorial)",
+    isTutorial: true,
+    pressureEnabled: false,
     startDayProgress: 0.08,
-    dayDuration: 68,
+    dayDuration: 72,
     pressureLimit: 100,
-    minIllumination: 0.55,
-    eastTerraceEngaged: true,
-    objectiveText: "Maintain cove illumination (55%+) through the daylight cycle",
+    minIllumination: 0.5,
+    alphaAngle: -Math.PI * 0.25,
+    betaAngle: Math.PI * 0.12,
+    objectiveText: "Keep both moving collectors illuminated until dusk",
+    collectors: [
+      {
+        id: "collector-central-lagoon",
+        name: "Central Lagoon Collector",
+        pattern: "horizontal_glide",
+        anchorX: 465,
+        anchorY: 586,
+        ampX: 52,
+        ampY: 5,
+        speed: 0.34,
+        phase: 0.4,
+        radius: 24,
+        activeThreshold: 0.5,
+        requiredIllumination: 1,
+      },
+      {
+        id: "collector-east-basin",
+        name: "East Basin Collector",
+        pattern: "orbit",
+        anchorX: 904,
+        anchorY: 582,
+        ampX: 46,
+        ampY: 10,
+        speed: 0.32,
+        phase: 1.8,
+        radius: 24,
+        activeThreshold: 0.5,
+        requiredIllumination: 1,
+      },
+    ],
+    tideEddies: [],
   }),
   createShelteredCoveLevel({
     id: 2,
     name: "High Tide Convergence",
+    isTutorial: false,
+    pressureEnabled: true,
     startDayProgress: 0.1,
     dayDuration: 58,
     pressureLimit: 85,
@@ -1008,9 +1053,16 @@ const LevelManager = {
 
     gameState.dayProgress = levelDef.startDayProgress;
     gameState.dayDuration = levelDef.dayDuration;
+    gameState.pressureEnabled = levelDef.pressureEnabled !== false;
     gameState.pressureGauge = 0;
     gameState.pressureLimit = levelDef.pressureLimit;
     gameState.illuminationLevel = 0;
+    gameState.tutorialProgress = {
+      active: Boolean(levelDef.isTutorial),
+      hasSelectedMirror: false,
+      hasRotatedMirror: false,
+      hasIlluminatedCollector: false,
+    };
 
     gameState.levelObjectives = {
       description: levelDef.objectives.description,
@@ -1560,6 +1612,7 @@ function updateHeliostatControls(dt) {
   if (ptr.justPressed) {
     if (hovered) {
       gameState.selectedMirrorId = hovered.id;
+      gameState.tutorialProgress.hasSelectedMirror = true;
       gameState.dragMountState = {
         mirrorId: hovered.id,
         startX: ptr.x,
@@ -1613,14 +1666,17 @@ function updateHeliostatControls(dt) {
   // Quick keyboard node selection (1 / 2 / Tab)
   if (wasKeyPressed("Digit1") && gameState.mirrorNodes[0]) {
     gameState.selectedMirrorId = gameState.mirrorNodes[0].id;
+    gameState.tutorialProgress.hasSelectedMirror = true;
     spawnPulseEffect(gameState.mirrorNodes[0].x, gameState.mirrorNodes[0].pivotY, CONFIG.COLORS.accent);
   } else if (wasKeyPressed("Digit2") && gameState.mirrorNodes[1]) {
     gameState.selectedMirrorId = gameState.mirrorNodes[1].id;
+    gameState.tutorialProgress.hasSelectedMirror = true;
     spawnPulseEffect(gameState.mirrorNodes[1].x, gameState.mirrorNodes[1].pivotY, CONFIG.COLORS.accent);
   } else if (wasKeyPressed("Tab") && gameState.mirrorNodes.length > 1) {
     const idx = gameState.mirrorNodes.findIndex((m) => m.id === gameState.selectedMirrorId);
     const next = gameState.mirrorNodes[(idx + 1) % gameState.mirrorNodes.length];
     gameState.selectedMirrorId = next.id;
+    gameState.tutorialProgress.hasSelectedMirror = true;
     spawnPulseEffect(next.x, next.pivotY, CONFIG.COLORS.accent);
   }
 
@@ -1636,6 +1692,7 @@ function updateHeliostatControls(dt) {
   if (isKeyDown("KeyE") || isKeyDown("KeyL")) rotateDir += 1;
 
   if (rotateDir !== 0 && activeMirror && !gameState.carryingMirrorId) {
+    gameState.tutorialProgress.hasRotatedMirror = true;
     const fine = isKeyDown("ShiftLeft") || isKeyDown("ShiftRight");
     const rate = fine ? CONFIG.HELIOSTAT.FINE_ROTATE_SPEED : CONFIG.HELIOSTAT.ROTATE_SPEED;
     const nextAngle = activeMirror.angle + rotateDir * rate * dt;
@@ -2118,6 +2175,7 @@ function updateCollectorsAndObjectives(dt) {
 
   // Award continuous score ticks while beams illuminate collectors
   if (litCount > 0) {
+    gameState.tutorialProgress.hasIlluminatedCollector = true;
     gameState.scoreAccumulator += litCount * 12 * dt;
     if (gameState.scoreAccumulator >= 1) {
       const whole = Math.floor(gameState.scoreAccumulator);
@@ -2175,6 +2233,11 @@ function updateCollectorsAndObjectives(dt) {
 function updatePressureSystem(dt) {
   const player = gameState.player;
   if (!player || gameState.mode !== "playing") return;
+
+  if (!gameState.pressureEnabled) {
+    gameState.pressureGauge = 0;
+    return;
+  }
 
   let pressureDelta = 0;
 
@@ -2644,14 +2707,22 @@ function resolvePlayerCollisions() {
     const submergedDepth = player.y - pool.y;
 
     if (submergedDepth > 14) {
-      // Deep water hazard: splash, pressure surge, and return to last dry spot
+      // Deep water hazard: splash and return to last dry spot (pressure surge only when active)
       spawnSplashEffect(player.x, pool.y, 12);
-      gameState.pressureGauge = Math.min(gameState.pressureLimit, gameState.pressureGauge + 18);
+      if (gameState.pressureEnabled) {
+        gameState.pressureGauge = Math.min(gameState.pressureLimit, gameState.pressureGauge + 18);
+      }
       player.x = player.lastSafeX;
       player.y = player.lastSafeY;
       player.vx = 0;
       player.vy = 0;
-      setStatusBanner("Water Hazard — Tidepools restrict passage (+Pressure)", "warn", 2.0);
+      setStatusBanner(
+        gameState.pressureEnabled
+          ? "Water Hazard — Tidepools restrict passage (+Pressure)"
+          : "Tidepool Edge — Keep on dry rock ledges",
+        "warn",
+        2.0
+      );
       break;
     }
 
@@ -4177,7 +4248,7 @@ function renderHud(ctx) {
     29
   );
 
-  // Compact pressure gauge bar
+  // Compact pressure gauge bar (shows CALM during pressure-free tutorial)
   const barX = CONFIG.WIDTH - 270;
   const barY = 23;
   const barW = 104;
@@ -4187,19 +4258,36 @@ function renderHud(ctx) {
   ctx.roundRect(barX, barY, barW, barH, 4);
   ctx.fill();
 
-  ctx.fillStyle = pressurePct > 0.75 ? "#ff6e6e" : pressurePct > 0.45 ? "#f6b94d" : "#5be6d0";
-  if (pressurePct > 0) {
+  if (!gameState.pressureEnabled) {
+    ctx.fillStyle = "rgba(114, 245, 212, 0.35)";
     ctx.beginPath();
-    ctx.roundRect(barX, barY, Math.max(4, barW * pressurePct), barH, 4);
+    ctx.roundRect(barX, barY, barW, barH, 4);
     ctx.fill();
+  } else {
+    ctx.fillStyle = pressurePct > 0.75 ? "#ff6e6e" : pressurePct > 0.45 ? "#f6b94d" : "#5be6d0";
+    if (pressurePct > 0) {
+      ctx.beginPath();
+      ctx.roundRect(barX, barY, Math.max(4, barW * pressurePct), barH, 4);
+      ctx.fill();
+    }
   }
 
   ctx.font = "11px 'Consolas', 'Courier New', monospace";
   ctx.fillStyle = CONFIG.COLORS.textMuted;
   ctx.textAlign = "right";
-  ctx.fillText(`PRESSURE ${Math.round(gameState.pressureGauge)}/${gameState.pressureLimit}`, barX - 8, 29);
+  ctx.fillText(
+    gameState.pressureEnabled
+      ? `PRESSURE ${Math.round(gameState.pressureGauge)}/${gameState.pressureLimit}`
+      : "TIDE CALM",
+    barX - 8,
+    29
+  );
 
   ctx.fillText(`FPS ${gameState.fps}`, CONFIG.WIDTH - 26, 29);
+
+  if (gameState.tutorialProgress.active && gameState.mode === "playing") {
+    renderTutorialCoachCard(ctx);
+  }
 
   // Bottom unobtrusive control bar
   ctx.fillStyle = "rgba(10, 18, 26, 0.52)";
@@ -4245,6 +4333,59 @@ function renderHud(ctx) {
     ctx.fillText(text, CONFIG.WIDTH / 2, y + 14);
   }
 
+  ctx.restore();
+}
+
+function renderTutorialCoachCard(ctx) {
+  const tp = gameState.tutorialProgress;
+  const obj = gameState.levelObjectives;
+  const steps = [
+    {
+      done: tp.hasSelectedMirror,
+      text: "Click a mirror or press [1]/[2]/[Tab] to select",
+    },
+    {
+      done: tp.hasRotatedMirror,
+      text: "Hold [Q]/[E] to rotate mirror angle toward sun",
+    },
+    {
+      done: tp.hasIlluminatedCollector,
+      text: "Aim reflected beam onto a moving collector",
+    },
+    {
+      done: obj.maintaining && obj.collectorsActivated >= obj.collectorsRequired,
+      text: `Keep collectors lit until dusk (${Math.round(gameState.dayProgress * 100)}%)`,
+    },
+  ];
+
+  const cardX = 18;
+  const cardY = 58;
+  const cardW = 352;
+  const cardH = 104;
+
+  ctx.save();
+  ctx.fillStyle = "rgba(10, 18, 26, 0.74)";
+  ctx.beginPath();
+  ctx.roundRect(cardX, cardY, cardW, cardH, 8);
+  ctx.fill();
+
+  ctx.strokeStyle = "rgba(246, 185, 77, 0.45)";
+  ctx.lineWidth = 1.2;
+  ctx.stroke();
+
+  ctx.font = "700 11px 'Segoe UI', system-ui, sans-serif";
+  ctx.fillStyle = CONFIG.COLORS.accent;
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText("TUTORIAL GUIDE • SHELTERED COVE", cardX + 12, cardY + 15);
+
+  ctx.font = "11px 'Consolas', 'Courier New', monospace";
+  for (let i = 0; i < steps.length; i++) {
+    const step = steps[i];
+    const rowY = cardY + 35 + i * 18;
+    ctx.fillStyle = step.done ? "#72f5d4" : "#d8e4f0";
+    ctx.fillText(`${step.done ? "[✓]" : "[ ]"} ${step.text}`, cardX + 12, rowY);
+  }
   ctx.restore();
 }
 
