@@ -40,6 +40,10 @@ const CONFIG = Object.freeze({
     INTERACT_RADIUS: 82,
     ROTATE_SPEED: 1.85,
     FINE_ROTATE_SPEED: 0.55,
+    MIN_MOUNT_HEIGHT: 18,
+    MAX_MOUNT_HEIGHT: 38,
+    MIN_NODE_SPACING: 56,
+    DRAG_THRESHOLD: 8,
     MAX_BOUNCES: 4,
   },
   GAMEPLAY: {
@@ -117,10 +121,20 @@ const gameState = {
 
   // Interactive Nodes & Collectors
   mirrorNodes: [],
+  nodeConnections: [],
   collectors: [],
   selectedMirrorId: null,
   hoveredMirrorId: null,
   nearbyMirrorId: null,
+  carryingMirrorId: null,
+  dragMountState: {
+    mirrorId: null,
+    startX: 0,
+    startY: 0,
+    active: false,
+    preview: null,
+  },
+  carryPreview: null,
 
   // Environment & World State (single-screen 1280x720)
   environment: {
@@ -233,7 +247,7 @@ function initInput() {
 
 function onKeyDown(event) {
   const code = event.code;
-  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space"].includes(code)) {
+  if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "Space", "Tab"].includes(code)) {
     event.preventDefault();
   }
   if (!Input.keysDown.has(code)) {
@@ -651,62 +665,48 @@ function createShelteredCoveLevel() {
     alpha: 0.25 + (idx % 4) * 0.1,
   }));
 
-  // Heliostat mirror nodes mounted across accessible rocky platforms
+  // Functional two-node heliostat system with adjustable sun-mirror mounts
   const mirrorNodes = [
     {
-      id: "mirror-west-cliff",
-      name: "West Cliff Mirror",
-      x: 78,
-      y: 280,
-      pivotOffsetY: -24,
-      angle: -Math.PI * 0.22,
-      engaged: Boolean(options.westCliffEngaged),
-      minAngle: -Math.PI * 0.92,
-      maxAngle: Math.PI * 0.92,
-    },
-    {
-      id: "mirror-west-outcrop",
-      name: "West Outcrop Mirror",
-      x: 470,
-      y: 513,
-      pivotOffsetY: -24,
-      angle: -Math.PI * 0.35,
-      engaged: false,
-      minAngle: -Math.PI * 0.92,
-      maxAngle: Math.PI * 0.92,
-    },
-    {
-      id: "mirror-central-arch",
-      name: "Central Arch Mirror",
-      x: 640,
-      y: 441,
-      pivotOffsetY: -26,
-      angle: -Math.PI * 0.38,
+      id: "mirror-alpha",
+      label: "Node A",
+      name: "Alpha Sun Mount",
+      x: options.alphaX ?? 640,
+      y: options.alphaY ?? 441,
+      platformId: options.alphaPlatformId ?? "central-arch-rock",
+      mountHeight: options.alphaMountHeight ?? 26,
+      angle: options.alphaAngle ?? -Math.PI * 0.34,
       engaged: true,
+      connectedToId: "mirror-beta",
       minAngle: -Math.PI * 0.92,
       maxAngle: Math.PI * 0.92,
     },
     {
-      id: "mirror-east-terrace",
-      name: "East Terrace Mirror",
-      x: 868,
-      y: 492,
-      pivotOffsetY: -24,
-      angle: Math.PI * 0.24,
-      engaged: Boolean(options.eastTerraceEngaged),
+      id: "mirror-beta",
+      label: "Node B",
+      name: "Beta Relay Mount",
+      x: options.betaX ?? 868,
+      y: options.betaY ?? 492,
+      platformId: options.betaPlatformId ?? "east-terrace",
+      mountHeight: options.betaMountHeight ?? 26,
+      angle: options.betaAngle ?? Math.PI * 0.22,
+      engaged: true,
+      connectedToId: "mirror-alpha",
       minAngle: -Math.PI * 0.92,
       maxAngle: Math.PI * 0.92,
     },
+  ];
+
+  const nodeConnections = [
     {
-      id: "mirror-east-cliff",
-      name: "East Headland Mirror",
-      x: 1212,
-      y: 256,
-      pivotOffsetY: -24,
-      angle: Math.PI * 0.35,
-      engaged: false,
-      minAngle: -Math.PI * 0.92,
-      maxAngle: Math.PI * 0.92,
+      id: "conn-alpha-beta",
+      fromId: "mirror-alpha",
+      toId: "mirror-beta",
+      enabled: true,
+      lineOfSight: true,
+      relayActive: false,
+      relayBonusAwarded: false,
+      distance: 0,
     },
   ];
 
@@ -795,6 +795,7 @@ function createShelteredCoveLevel() {
     vegetation,
     ambientMotes,
     mirrorNodes,
+    nodeConnections,
     collectors,
     tideEddies,
     playerSpawn,
@@ -882,18 +883,26 @@ const LevelManager = {
 
     gameState.mirrorNodes = levelDef.mirrorNodes.map((m) => ({
       ...m,
-      pivotY: m.y + m.pivotOffsetY,
+      pivotY: m.y - m.mountHeight,
       normal: { x: Math.sin(m.angle), y: -Math.cos(m.angle) },
       receivingLight: false,
-      reflectedRay: null,
+      receivingFromNodeId: null,
+      reflectedRays: [],
       alignedBonusAwarded: false,
     }));
-    gameState.selectedMirrorId =
-      gameState.mirrorNodes.length > 0
-        ? gameState.mirrorNodes[2]?.id || gameState.mirrorNodes[0].id
-        : null;
+    gameState.nodeConnections = levelDef.nodeConnections.map((conn) => ({ ...conn }));
+    gameState.selectedMirrorId = gameState.mirrorNodes[0]?.id || null;
     gameState.hoveredMirrorId = null;
     gameState.nearbyMirrorId = null;
+    gameState.carryingMirrorId = null;
+    gameState.dragMountState = {
+      mirrorId: null,
+      startX: 0,
+      startY: 0,
+      active: false,
+      preview: null,
+    };
+    gameState.carryPreview = null;
 
     gameState.collectors = levelDef.collectors.map((c) => ({
       ...c,
@@ -1132,14 +1141,116 @@ function findMirrorById(id) {
   return gameState.mirrorNodes.find((m) => m.id === id) || null;
 }
 
+function findValidMountPlacement(targetX, targetY, ignoreMirrorId, maxSnapDist = 115) {
+  let best = null;
+  let bestDist = maxSnapDist;
+
+  for (const platform of gameState.environment.platforms) {
+    if (platform.kind !== "platform" && platform.kind !== "cliff") continue;
+    if (!platform.points || platform.points.length < 3) continue;
+
+    for (let i = 0; i < platform.points.length; i++) {
+      const a = platform.points[i];
+      const b = platform.points[(i + 1) % platform.points.length];
+
+      // Identify upper walkable rock ledges
+      if (Math.abs(b.x - a.x) < 28) continue;
+      if (a.y > platform.topY + 26 || b.y > platform.topY + 26) continue;
+
+      const leftX = Math.min(a.x, b.x) + 18;
+      const rightX = Math.max(a.x, b.x) - 18;
+      if (rightX <= leftX) continue;
+
+      const snapX = Math.max(leftX, Math.min(rightX, targetX));
+      const t = (snapX - a.x) / (b.x - a.x);
+      const snapY = a.y + (b.y - a.y) * t;
+
+      const dist = Math.hypot(targetX - snapX, targetY - snapY);
+      if (dist < bestDist) {
+        bestDist = dist;
+        best = {
+          x: snapX,
+          y: snapY,
+          platformId: platform.id,
+          valid: true,
+          reason: "",
+        };
+      }
+    }
+  }
+
+  if (!best) {
+    return {
+      x: targetX,
+      y: targetY,
+      platformId: null,
+      valid: false,
+      reason: "Move over a dry rocky platform",
+    };
+  }
+
+  // Ensure placement stays clear of tidepool basins and cascading water channels
+  for (const pool of gameState.waterHazards.pools) {
+    if (
+      best.x >= pool.x - 8 &&
+      best.x <= pool.x + pool.width + 8 &&
+      best.y >= pool.y - 14 &&
+      best.y <= pool.y + pool.height + 10
+    ) {
+      return { ...best, valid: false, reason: "Blocked by tidepool water" };
+    }
+  }
+
+  for (const channel of gameState.waterHazards.channels) {
+    const pts = channel.points;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const pt = Collision.closestPointOnSegment(
+        best.x,
+        best.y,
+        pts[i].x,
+        pts[i].y,
+        pts[i + 1].x,
+        pts[i + 1].y
+      );
+      if (Math.hypot(best.x - pt.x, best.y - pt.y) < channel.width + 12) {
+        return { ...best, valid: false, reason: "Blocked by water spillway" };
+      }
+    }
+  }
+
+  // Ensure minimum spacing from other mirror nodes and collectors
+  for (const m of gameState.mirrorNodes) {
+    if (m.id === ignoreMirrorId) continue;
+    if (Math.hypot(best.x - m.x, best.y - m.y) < CONFIG.HELIOSTAT.MIN_NODE_SPACING) {
+      return { ...best, valid: false, reason: "Too close to other heliostat node" };
+    }
+  }
+
+  for (const c of gameState.collectors) {
+    if (Math.hypot(best.x - c.x, best.y - c.y) < c.radius + 26) {
+      return { ...best, valid: false, reason: "Too close to solar collector" };
+    }
+  }
+
+  return best;
+}
+
+function repositionMirrorMount(mirror, x, y, platformId) {
+  mirror.x = x;
+  mirror.y = y;
+  mirror.platformId = platformId;
+  mirror.pivotY = mirror.y - mirror.mountHeight;
+}
+
 function updateHeliostatControls(dt) {
   const player = gameState.player;
   const ptr = Input.pointer;
 
-  // 1. Mouse-based hover and selection
+  // 1. Mouse-based hover, selection, and drag-repositioning
   let hovered = null;
   let bestHoverDist = CONFIG.HELIOSTAT.HIT_RADIUS;
   for (const m of gameState.mirrorNodes) {
+    if (m.id === gameState.carryingMirrorId) continue;
     const d = Math.hypot(ptr.x - m.x, ptr.y - m.pivotY);
     if (d <= bestHoverDist) {
       bestHoverDist = d;
@@ -1151,11 +1262,68 @@ function updateHeliostatControls(dt) {
   if (ptr.justPressed) {
     if (hovered) {
       gameState.selectedMirrorId = hovered.id;
-      spawnPulseEffect(hovered.x, hovered.pivotY, CONFIG.COLORS.accent);
-      setStatusBanner(`Selected ${hovered.name}`, "info", 1.8);
-    } else {
+      gameState.dragMountState = {
+        mirrorId: hovered.id,
+        startX: ptr.x,
+        startY: ptr.y,
+        active: false,
+        preview: null,
+      };
+    } else if (!gameState.carryingMirrorId) {
       gameState.selectedMirrorId = null;
     }
+  }
+
+  if (ptr.isDown && gameState.dragMountState.mirrorId) {
+    const dragDist = Math.hypot(ptr.x - gameState.dragMountState.startX, ptr.y - gameState.dragMountState.startY);
+    if (dragDist >= CONFIG.HELIOSTAT.DRAG_THRESHOLD) {
+      gameState.dragMountState.active = true;
+      gameState.dragMountState.preview = findValidMountPlacement(
+        ptr.x,
+        ptr.y,
+        gameState.dragMountState.mirrorId,
+        140
+      );
+    }
+  }
+
+  if (ptr.justReleased && gameState.dragMountState.mirrorId) {
+    const draggedMirror = findMirrorById(gameState.dragMountState.mirrorId);
+    if (gameState.dragMountState.active && draggedMirror) {
+      const preview = gameState.dragMountState.preview;
+      if (preview && preview.valid) {
+        repositionMirrorMount(draggedMirror, preview.x, preview.y, preview.platformId);
+        spawnPulseEffect(draggedMirror.x, draggedMirror.pivotY, "#72f5d4");
+        setStatusBanner(`Repositioned ${draggedMirror.name}`, "success", 1.8);
+      } else {
+        setStatusBanner(preview?.reason || "Place mirror mount on a dry rock ledge", "warn", 2.0);
+      }
+    } else if (draggedMirror) {
+      spawnPulseEffect(draggedMirror.x, draggedMirror.pivotY, CONFIG.COLORS.accent);
+      setStatusBanner(`Selected ${draggedMirror.name}`, "info", 1.6);
+    }
+
+    gameState.dragMountState = {
+      mirrorId: null,
+      startX: 0,
+      startY: 0,
+      active: false,
+      preview: null,
+    };
+  }
+
+  // Quick keyboard node selection (1 / 2 / Tab)
+  if (wasKeyPressed("Digit1") && gameState.mirrorNodes[0]) {
+    gameState.selectedMirrorId = gameState.mirrorNodes[0].id;
+    spawnPulseEffect(gameState.mirrorNodes[0].x, gameState.mirrorNodes[0].pivotY, CONFIG.COLORS.accent);
+  } else if (wasKeyPressed("Digit2") && gameState.mirrorNodes[1]) {
+    gameState.selectedMirrorId = gameState.mirrorNodes[1].id;
+    spawnPulseEffect(gameState.mirrorNodes[1].x, gameState.mirrorNodes[1].pivotY, CONFIG.COLORS.accent);
+  } else if (wasKeyPressed("Tab") && gameState.mirrorNodes.length > 1) {
+    const idx = gameState.mirrorNodes.findIndex((m) => m.id === gameState.selectedMirrorId);
+    const next = gameState.mirrorNodes[(idx + 1) % gameState.mirrorNodes.length];
+    gameState.selectedMirrorId = next.id;
+    spawnPulseEffect(next.x, next.pivotY, CONFIG.COLORS.accent);
   }
 
   // 2. Proximity detection for player character moving between stations
@@ -1163,6 +1331,7 @@ function updateHeliostatControls(dt) {
   if (player) {
     let bestPlayerDist = CONFIG.HELIOSTAT.INTERACT_RADIUS;
     for (const m of gameState.mirrorNodes) {
+      if (m.id === gameState.carryingMirrorId) continue;
       const d = Math.hypot(player.x - m.x, player.y - m.pivotY);
       if (d <= bestPlayerDist) {
         bestPlayerDist = d;
@@ -1175,7 +1344,7 @@ function updateHeliostatControls(dt) {
   // Determine active target mirror: selected via mouse, or nearby station
   const activeMirror = findMirrorById(gameState.selectedMirrorId) || nearby;
 
-  // 3. Keyboard-based rotation controls (Q / E or J / L; Shift for precision)
+  // 3. Keyboard-based rotation (Q / E or J / L) & mount height adjustment (Z / X)
   let rotateDir = 0;
   if (isKeyDown("KeyQ") || isKeyDown("KeyJ")) rotateDir -= 1;
   if (isKeyDown("KeyE") || isKeyDown("KeyL")) rotateDir += 1;
@@ -1189,7 +1358,65 @@ function updateHeliostatControls(dt) {
     activeMirror.normal.y = -Math.cos(activeMirror.angle);
   }
 
-  // 4. Keyboard-based interaction control (Space / F)
+  let heightDir = 0;
+  if (isKeyDown("KeyZ")) heightDir -= 1;
+  if (isKeyDown("KeyX")) heightDir += 1;
+  if (heightDir !== 0 && activeMirror) {
+    activeMirror.mountHeight = Math.max(
+      CONFIG.HELIOSTAT.MIN_MOUNT_HEIGHT,
+      Math.min(CONFIG.HELIOSTAT.MAX_MOUNT_HEIGHT, activeMirror.mountHeight + heightDir * 24 * dt)
+    );
+    activeMirror.pivotY = activeMirror.y - activeMirror.mountHeight;
+  }
+
+  // 4. Keyboard-based carry & reposition (G key)
+  if (gameState.carryingMirrorId && player) {
+    const carried = findMirrorById(gameState.carryingMirrorId);
+    if (carried) {
+      carried.x = player.x;
+      carried.y = player.y + 18;
+      carried.pivotY = carried.y - carried.mountHeight;
+      gameState.carryPreview = findValidMountPlacement(player.x, player.y + 24, carried.id, 90);
+    }
+  } else {
+    gameState.carryPreview = null;
+  }
+
+  if (wasKeyPressed("KeyG")) {
+    if (gameState.carryingMirrorId) {
+      const carried = findMirrorById(gameState.carryingMirrorId);
+      const preview = gameState.carryPreview;
+      if (carried && preview && preview.valid) {
+        repositionMirrorMount(carried, preview.x, preview.y, preview.platformId);
+        gameState.carryingMirrorId = null;
+        gameState.carryPreview = null;
+        gameState.selectedMirrorId = carried.id;
+        spawnPulseEffect(carried.x, carried.pivotY, "#72f5d4");
+        setStatusBanner(`Mounted ${carried.name} on rock ledge`, "success", 2.0);
+      } else {
+        setStatusBanner(gameState.carryPreview?.reason || "Move over dry rock to place mount", "warn", 2.0);
+      }
+    } else if (nearby) {
+      gameState.carryingMirrorId = nearby.id;
+      gameState.selectedMirrorId = nearby.id;
+      setStatusBanner(`Carrying ${nearby.name} — Press G over dry rock to place`, "info", 2.4);
+    } else {
+      setStatusBanner("Move near a mirror node or drag with mouse to reposition", "info", 2.0);
+    }
+  }
+
+  // 5. Toggle node optical connection (C key)
+  if (wasKeyPressed("KeyC") && gameState.nodeConnections.length > 0) {
+    const conn = gameState.nodeConnections[0];
+    conn.enabled = !conn.enabled;
+    setStatusBanner(
+      conn.enabled ? "Heliostat Node Connection Linked" : "Heliostat Node Connection Unlinked",
+      conn.enabled ? "success" : "info",
+      1.8
+    );
+  }
+
+  // 6. Keyboard-based interaction control (Space / F)
   if (wasKeyPressed("Space") || wasKeyPressed("KeyF")) {
     const interactTarget = nearby || findMirrorById(gameState.selectedMirrorId);
     if (!interactTarget) {
@@ -1216,16 +1443,58 @@ function updateHeliostatControls(dt) {
   }
 }
 
+function updateNodeConnections() {
+  for (const conn of gameState.nodeConnections) {
+    const fromNode = findMirrorById(conn.fromId);
+    const toNode = findMirrorById(conn.toId);
+    if (!fromNode || !toNode) continue;
+
+    conn.distance = Math.hypot(toNode.x - fromNode.x, toNode.pivotY - fromNode.pivotY);
+
+    const anyUnmounted =
+      gameState.carryingMirrorId === fromNode.id ||
+      gameState.carryingMirrorId === toNode.id ||
+      (gameState.dragMountState.active &&
+        (gameState.dragMountState.mirrorId === fromNode.id ||
+          gameState.dragMountState.mirrorId === toNode.id));
+
+    if (anyUnmounted) {
+      conn.lineOfSight = false;
+      conn.relayActive = false;
+      continue;
+    }
+
+    conn.lineOfSight = !Collision.isSegmentBlockedByPolygons(
+      fromNode.x,
+      fromNode.pivotY,
+      toNode.x,
+      toNode.pivotY,
+      gameState.colliders
+    );
+    conn.relayActive = false;
+  }
+}
+
+function isMirrorAnchored(mirror) {
+  if (!mirror) return false;
+  if (gameState.carryingMirrorId === mirror.id) return false;
+  if (gameState.dragMountState.active && gameState.dragMountState.mirrorId === mirror.id) return false;
+  return true;
+}
+
 function updateSolarSystem(dt) {
   gameState.dayProgress = Math.min(1, gameState.dayProgress + dt / gameState.dayDuration);
   updateSunFromDayProgress();
+  updateNodeConnections();
 
   // Clear previous frame beam state
   for (const m of gameState.mirrorNodes) {
+    m.pivotY = m.y - m.mountHeight;
     m.normal.x = Math.sin(m.angle);
     m.normal.y = -Math.cos(m.angle);
     m.receivingLight = false;
-    m.reflectedRay = null;
+    m.receivingFromNodeId = null;
+    m.reflectedRays = [];
   }
 
   for (const c of gameState.collectors) {
@@ -1235,12 +1504,14 @@ function updateSolarSystem(dt) {
 
   const inc = gameState.sunDirection;
   for (const m of gameState.mirrorNodes) {
+    if (!isMirrorAnchored(m)) continue;
+
     // Sunlight enters along sunDirection; mirror reflects if its normal faces incoming sun
     const facingSunDot = m.normal.x * -inc.x + m.normal.y * -inc.y;
     if (facingSunDot > 0.05) {
       m.receivingLight = true;
       if (m.engaged) {
-        traceMirrorReflectionChain(m, inc.x, inc.y, 0, new Set([m.id]));
+        traceMirrorReflectionChain(m, inc.x, inc.y, 0, new Set([m.id]), false, null);
       }
     }
   }
@@ -1255,8 +1526,27 @@ function updateSolarSystem(dt) {
   }
 }
 
-function traceMirrorReflectionChain(mirror, incX, incY, depth, visited) {
+function markNodeConnectionRelay(nodeAId, nodeBId) {
+  for (const conn of gameState.nodeConnections) {
+    const matches =
+      (conn.fromId === nodeAId && conn.toId === nodeBId) ||
+      (conn.fromId === nodeBId && conn.toId === nodeAId);
+    if (matches && conn.enabled && conn.lineOfSight) {
+      conn.relayActive = true;
+      if (!conn.relayBonusAwarded) {
+        conn.relayBonusAwarded = true;
+        gameState.score += 100;
+        setStatusBanner("Two-Node Sunlight Relay Active! (+100)", "success", 2.2);
+      }
+      return true;
+    }
+  }
+  return false;
+}
+
+function traceMirrorReflectionChain(mirror, incX, incY, depth, visited, isRelay, sourceNodeId) {
   if (depth >= CONFIG.HELIOSTAT.MAX_BOUNCES) return;
+  if (!isMirrorAnchored(mirror)) return;
 
   const nx = mirror.normal.x;
   const ny = mirror.normal.y;
@@ -1270,13 +1560,15 @@ function traceMirrorReflectionChain(mirror, incX, incY, depth, visited) {
   ry /= rLen;
 
   const hit = castSolarRay(mirror.x, mirror.pivotY, rx, ry, mirror.id);
-  mirror.reflectedRay = {
+  mirror.reflectedRays.push({
     x1: mirror.x,
     y1: mirror.pivotY,
     x2: hit.x,
     y2: hit.y,
     hitType: hit.type,
-  };
+    isRelay,
+    sourceNodeId,
+  });
 
   if (hit.type === "collector" && hit.target) {
     hit.target.isLit = true;
@@ -1285,10 +1577,14 @@ function traceMirrorReflectionChain(mirror, incX, incY, depth, visited) {
       gameState.score += 150;
     }
   } else if (hit.type === "mirror" && hit.target && !visited.has(hit.target.id)) {
-    hit.target.receivingLight = true;
-    if (hit.target.engaged) {
-      visited.add(hit.target.id);
-      traceMirrorReflectionChain(hit.target, rx, ry, depth + 1, visited);
+    const targetNode = hit.target;
+    targetNode.receivingLight = true;
+    targetNode.receivingFromNodeId = mirror.id;
+
+    const connected = markNodeConnectionRelay(mirror.id, targetNode.id);
+    if (targetNode.engaged && (connected || gameState.nodeConnections.length === 0)) {
+      visited.add(targetNode.id);
+      traceMirrorReflectionChain(targetNode, rx, ry, depth + 1, visited, true, mirror.id);
     }
   }
 }
@@ -1319,10 +1615,10 @@ function castSolarRay(ox, oy, dx, dy, ignoreMirrorId) {
     }
   }
 
-  // Check other mirror nodes
+  // Check other anchored mirror nodes
   for (const m of gameState.mirrorNodes) {
-    if (m.id === ignoreMirrorId) continue;
-    const hit = Collision.raycastCircle(ox, oy, dx, dy, m.x, m.pivotY, 18);
+    if (m.id === ignoreMirrorId || !isMirrorAnchored(m)) continue;
+    const hit = Collision.raycastCircle(ox, oy, dx, dy, m.x, m.pivotY, 22);
     if (hit && hit.t < bestT) {
       bestT = hit.t;
       bestType = "mirror";
@@ -1378,7 +1674,9 @@ function updateCollectorsAndObjectives(dt) {
   let activatedCount = 0;
 
   for (const collector of gameState.collectors) {
-    if (collector.isLit) {
+    if (collector.activated) {
+      collector.charge = collector.requiredIllumination;
+    } else if (collector.isLit) {
       litCount += 1;
       collector.charge = Math.min(collector.requiredIllumination, collector.charge + dt * 0.65);
     } else {
@@ -1700,6 +1998,24 @@ const Collision = {
       return { t, x: ox + dx * t, y: oy + dy * t };
     }
     return null;
+  },
+
+  isSegmentBlockedByPolygons(ax, ay, bx, by, colliders) {
+    const dx = bx - ax;
+    const dy = by - ay;
+    const dist = Math.hypot(dx, dy);
+    if (dist < 1e-3) return false;
+    const ux = dx / dist;
+    const uy = dy / dist;
+
+    for (const collider of colliders) {
+      if (!collider.points) continue;
+      const hit = this.raycastPolygon(ax, ay, ux, uy, collider.points);
+      if (hit && hit.t > 4 && hit.t < dist - 4) {
+        return true;
+      }
+    }
+    return false;
   },
 };
 
@@ -2451,6 +2767,71 @@ function renderTideEddies(ctx) {
   }
 }
 
+function renderNodeConnections(ctx) {
+  const t = gameState.elapsedTime;
+
+  for (const conn of gameState.nodeConnections) {
+    const a = findMirrorById(conn.fromId);
+    const b = findMirrorById(conn.toId);
+    if (!a || !b) continue;
+
+    ctx.save();
+    ctx.setLineDash(conn.relayActive ? [10, 6] : [6, 8]);
+    ctx.lineDashOffset = -t * (conn.relayActive ? 42 : 16);
+
+    if (!conn.enabled) {
+      ctx.strokeStyle = "rgba(155, 175, 192, 0.22)";
+      ctx.lineWidth = 1.5;
+    } else if (!conn.lineOfSight) {
+      ctx.strokeStyle = "rgba(255, 128, 114, 0.42)";
+      ctx.lineWidth = 1.8;
+    } else if (conn.relayActive) {
+      ctx.strokeStyle = "rgba(114, 245, 212, 0.72)";
+      ctx.lineWidth = 2.6;
+    } else {
+      ctx.strokeStyle = "rgba(246, 185, 77, 0.45)";
+      ctx.lineWidth = 1.8;
+    }
+
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.pivotY);
+    ctx.lineTo(b.x, b.pivotY);
+    ctx.stroke();
+
+    // Connection status badge at midpoint
+    const midX = (a.x + b.x) / 2;
+    const midY = (a.pivotY + b.pivotY) / 2;
+    const tag = !conn.enabled
+      ? "UNLINKED"
+      : !conn.lineOfSight
+        ? "BLOCKED"
+        : conn.relayActive
+          ? "RELAY ACTIVE"
+          : `LINKED ${Math.round(conn.distance)}px`;
+
+    ctx.setLineDash([]);
+    ctx.font = "600 10px 'Consolas', 'Courier New', monospace";
+    const w = ctx.measureText(tag).width + 12;
+    ctx.fillStyle = "rgba(10, 18, 26, 0.72)";
+    ctx.beginPath();
+    ctx.roundRect(midX - w / 2, midY - 9, w, 18, 5);
+    ctx.fill();
+
+    ctx.fillStyle = !conn.enabled
+      ? "#9db0c2"
+      : !conn.lineOfSight
+        ? "#ff9d8f"
+        : conn.relayActive
+          ? "#8efbe2"
+          : "#ffe09a";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(tag, midX, midY);
+
+    ctx.restore();
+  }
+}
+
 function renderSolarBeams(ctx) {
   const inc = gameState.sunDirection;
   const t = gameState.elapsedTime;
@@ -2459,7 +2840,7 @@ function renderSolarBeams(ctx) {
 
   // Subtle incoming sunlight shafts hitting engaged/lit mirrors
   for (const m of gameState.mirrorNodes) {
-    if (!m.receivingLight) continue;
+    if (!m.receivingLight || !isMirrorAnchored(m)) continue;
     const beamStartX = m.x - inc.x * 280;
     const beamStartY = m.pivotY - inc.y * 280;
 
@@ -2475,36 +2856,37 @@ function renderSolarBeams(ctx) {
     ctx.stroke();
   }
 
-  // Reflected beams from engaged mirrorNodes
+  // Reflected beams from engaged mirrorNodes (direct + relayed between nodes)
   for (const m of gameState.mirrorNodes) {
-    if (!m.reflectedRay) continue;
-    const { x1, y1, x2, y2, hitType } = m.reflectedRay;
+    if (!m.reflectedRays || m.reflectedRays.length === 0) continue;
 
-    // Outer solar beam glow
-    ctx.strokeStyle =
-      hitType === "collector"
-        ? "rgba(155, 255, 224, 0.36)"
-        : "rgba(255, 224, 130, 0.26)";
-    ctx.lineWidth = 10 + Math.sin(t * 6) * 1.2;
-    ctx.lineCap = "round";
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.stroke();
+    for (const ray of m.reflectedRays) {
+      const { x1, y1, x2, y2, hitType, isRelay } = ray;
 
-    // Inner bright solar core
-    ctx.strokeStyle = hitType === "collector" ? "#eafff7" : "#fff5cc";
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(x1, y1);
-    ctx.lineTo(x2, y2);
-    ctx.stroke();
+      ctx.strokeStyle = isRelay
+        ? "rgba(114, 245, 212, 0.44)"
+        : hitType === "collector"
+          ? "rgba(155, 255, 224, 0.38)"
+          : "rgba(255, 224, 130, 0.28)";
+      ctx.lineWidth = (isRelay ? 12 : 10) + Math.sin(t * 6) * 1.2;
+      ctx.lineCap = "round";
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
 
-    // Impact sparkle at endpoint
-    ctx.fillStyle = hitType === "collector" ? "#72f5d4" : "#ffe69c";
-    ctx.beginPath();
-    ctx.arc(x2, y2, hitType === "collector" ? 6 : 4, 0, Math.PI * 2);
-    ctx.fill();
+      ctx.strokeStyle = isRelay ? "#c7fff0" : hitType === "collector" ? "#eafff7" : "#fff5cc";
+      ctx.lineWidth = isRelay ? 3.5 : 3;
+      ctx.beginPath();
+      ctx.moveTo(x1, y1);
+      ctx.lineTo(x2, y2);
+      ctx.stroke();
+
+      ctx.fillStyle = hitType === "collector" || hitType === "mirror" ? "#72f5d4" : "#ffe69c";
+      ctx.beginPath();
+      ctx.arc(x2, y2, hitType === "collector" || hitType === "mirror" ? 6 : 4, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   ctx.restore();
@@ -2563,6 +2945,8 @@ function renderCollectors(ctx) {
 }
 
 function renderWorld(ctx) {
+  renderNodeConnections(ctx);
+  renderMountPlacementGuides(ctx);
   renderCollectors(ctx);
   renderMirrorNodes(ctx);
   renderPlayer(ctx);
@@ -2604,6 +2988,51 @@ function renderWorld(ctx) {
   }
 }
 
+function renderMountPlacementGuides(ctx) {
+  const isRepositioning = gameState.dragMountState.active || Boolean(gameState.carryingMirrorId);
+  if (!isRepositioning) return;
+
+  ctx.save();
+  // Highlight dry rocky ledge surfaces where mirror mounts can anchor
+  for (const platform of gameState.environment.platforms) {
+    if (platform.kind !== "platform" && platform.kind !== "cliff") continue;
+    if (!platform.points) continue;
+    for (let i = 0; i < platform.points.length; i++) {
+      const a = platform.points[i];
+      const b = platform.points[(i + 1) % platform.points.length];
+      if (Math.abs(b.x - a.x) < 28) continue;
+      if (a.y > platform.topY + 26 || b.y > platform.topY + 26) continue;
+
+      ctx.strokeStyle = "rgba(114, 245, 212, 0.45)";
+      ctx.lineWidth = 3;
+      ctx.setLineDash([6, 4]);
+      ctx.beginPath();
+      ctx.moveTo(a.x, a.y - 2);
+      ctx.lineTo(b.x, b.y - 2);
+      ctx.stroke();
+    }
+  }
+
+  const preview = gameState.dragMountState.active ? gameState.dragMountState.preview : gameState.carryPreview;
+  if (preview) {
+    const color = preview.valid ? "#72f5d4" : "#ff7d7d";
+    ctx.setLineDash([]);
+    ctx.fillStyle = preview.valid ? "rgba(114, 245, 212, 0.2)" : "rgba(255, 125, 125, 0.2)";
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.arc(preview.x, preview.y - 16, 20, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(preview.x - 14, preview.y);
+    ctx.lineTo(preview.x + 14, preview.y);
+    ctx.stroke();
+  }
+  ctx.restore();
+}
+
 function renderMirrorNodes(ctx) {
   const t = gameState.elapsedTime;
   const player = gameState.player;
@@ -2612,11 +3041,15 @@ function renderMirrorNodes(ctx) {
     const isSelected = m.id === gameState.selectedMirrorId;
     const isHovered = m.id === gameState.hoveredMirrorId;
     const isNearby = m.id === gameState.nearbyMirrorId;
+    const isCarried = m.id === gameState.carryingMirrorId;
 
     ctx.save();
+    if (isCarried) {
+      ctx.globalAlpha = 0.85;
+    }
 
     // Soft interaction zone ring when player is near or mirror is selected
-    if (isNearby || isSelected) {
+    if ((isNearby || isSelected) && !isCarried) {
       ctx.save();
       ctx.strokeStyle = isNearby
         ? "rgba(114, 245, 212, 0.32)"
@@ -2630,7 +3063,7 @@ function renderMirrorNodes(ctx) {
     }
 
     // Subtle tether from player to nearby station
-    if (isNearby && player) {
+    if (isNearby && player && !isCarried) {
       ctx.save();
       ctx.strokeStyle = "rgba(114, 245, 212, 0.38)";
       ctx.lineWidth = 1.5;
@@ -2655,13 +3088,16 @@ function renderMirrorNodes(ctx) {
     ctx.lineWidth = 1.5;
     ctx.stroke();
 
-    // Brass support stem
+    // Adjustable telescopic brass mount stem & locking collar
     ctx.strokeStyle = "#b58b46";
     ctx.lineWidth = 4;
     ctx.beginPath();
     ctx.moveTo(m.x, m.y - 11);
     ctx.lineTo(m.x, m.pivotY);
     ctx.stroke();
+
+    ctx.fillStyle = "#e0b768";
+    ctx.fillRect(m.x - 5, m.y - m.mountHeight * 0.55 - 2, 10, 4);
 
     // Selection / hover halo
     if (isSelected || isHovered) {
@@ -2713,12 +3149,14 @@ function renderMirrorNodes(ctx) {
     ctx.lineWidth = 1.2;
     ctx.stroke();
 
-    // Angle & interaction badge when selected or nearby
+    // Angle, mount height & interaction badge
     if (isSelected || isNearby) {
       const deg = Math.round(((m.angle * 180) / Math.PI + 360) % 360);
-      const label = isNearby
-        ? `${deg}° • [Space/F] ${m.engaged ? "Standby" : "Engage"}`
-        : `${deg}°`;
+      const label = isCarried
+        ? `${m.label} • [G] Place on Rock`
+        : isNearby
+          ? `${m.label} ${deg}° • [Space] Toggle • [G] Move`
+          : `${m.label} ${deg}° (Drag to move)`;
       ctx.font = "600 11px 'Consolas', 'Courier New', monospace";
       const textWidth = ctx.measureText(label).width;
       const pillW = textWidth + 14;
@@ -2899,15 +3337,15 @@ function renderHud(ctx) {
   ctx.fillText(`FPS ${gameState.fps}`, CONFIG.WIDTH - 26, 29);
 
   // Bottom unobtrusive control bar
-  ctx.fillStyle = "rgba(10, 18, 26, 0.46)";
+  ctx.fillStyle = "rgba(10, 18, 26, 0.52)";
   ctx.beginPath();
-  ctx.roundRect(CONFIG.WIDTH / 2 - 295, CONFIG.HEIGHT - 30, 590, 22, 6);
+  ctx.roundRect(CONFIG.WIDTH / 2 - 420, CONFIG.HEIGHT - 30, 840, 22, 6);
   ctx.fill();
   ctx.font = "11px 'Consolas', 'Courier New', monospace";
   ctx.fillStyle = CONFIG.COLORS.textMuted;
   ctx.textAlign = "center";
   ctx.fillText(
-    "[WASD/Arrows] Move  •  [Click] Select  •  [Q/E] Rotate  •  [Space/F] Engage  •  [P] Pause  •  [R] Reset",
+    "[WASD/Arrows] Move  •  [Click/1/2/Tab] Select  •  [Drag/G] Reposition  •  [Q/E] Rotate  •  [Z/X] Height  •  [C] Link  •  [Space/F] Engage",
     CONFIG.WIDTH / 2,
     CONFIG.HEIGHT - 19
   );
