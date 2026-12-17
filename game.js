@@ -985,21 +985,21 @@ const LEVELS = [
   }),
   createShelteredCoveLevel({
     id: 2,
-    name: "Tri-Node Tidepool Network",
+    name: "Quad-Node Solar Relay",
     isTutorial: false,
     pressureEnabled: true,
-    collectorDecayRate: 0.085,
-    safePressureRatio: 0.75,
+    collectorDecayRate: 0.095,
+    safePressureRatio: 0.78,
     startDayProgress: 0.08,
-    dayDuration: 76,
+    dayDuration: 48,
     pressureLimit: 100,
-    minIllumination: 0.68,
-    objectiveText: "Maintain 68%+ network illumination & keep pressure in safe range",
+    minIllumination: 0.72,
+    objectiveText: "Maintain 72%+ illumination & keep pressure below critical redline",
     mirrorNodes: [
       {
         id: "mirror-alpha",
         label: "Node A",
-        name: "Alpha Sun Mount",
+        name: "Alpha Central Mount",
         x: 640,
         y: 441,
         platformId: "central-arch-rock",
@@ -1035,6 +1035,19 @@ const LEVELS = [
         minAngle: -Math.PI * 0.92,
         maxAngle: Math.PI * 0.92,
       },
+      {
+        id: "mirror-delta",
+        label: "Node D",
+        name: "Delta Rim Mount",
+        x: 1028,
+        y: 380,
+        platformId: "upper-right-shelf",
+        mountHeight: 24,
+        angle: Math.PI * 0.32,
+        engaged: true,
+        minAngle: -Math.PI * 0.92,
+        maxAngle: Math.PI * 0.92,
+      },
     ],
     nodeConnections: [
       {
@@ -1058,9 +1071,9 @@ const LEVELS = [
         distance: 0,
       },
       {
-        id: "conn-gamma-beta",
-        fromId: "mirror-gamma",
-        toId: "mirror-beta",
+        id: "conn-beta-delta",
+        fromId: "mirror-beta",
+        toId: "mirror-delta",
         enabled: true,
         lineOfSight: true,
         relayActive: false,
@@ -1077,10 +1090,10 @@ const LEVELS = [
         anchorY: 368,
         ampX: 64,
         ampY: 6,
-        speed: 0.44,
+        speed: 0.48,
         phase: 0.3,
         radius: 20,
-        activeThreshold: 0.65,
+        activeThreshold: 0.68,
         requiredIllumination: 1,
       },
       {
@@ -1091,10 +1104,10 @@ const LEVELS = [
         anchorY: 342,
         ampX: 48,
         ampY: 11,
-        speed: 0.72,
+        speed: 0.76,
         phase: 1.2,
         radius: 20,
-        activeThreshold: 0.65,
+        activeThreshold: 0.68,
         requiredIllumination: 1,
       },
       {
@@ -1105,10 +1118,10 @@ const LEVELS = [
         anchorY: 584,
         ampX: 88,
         ampY: 12,
-        speed: 0.6,
+        speed: 0.64,
         phase: 2.0,
         radius: 21,
-        activeThreshold: 0.65,
+        activeThreshold: 0.68,
         requiredIllumination: 1,
       },
       {
@@ -1122,55 +1135,26 @@ const LEVELS = [
         speed: 0.88,
         phase: 2.9,
         radius: 21,
-        activeThreshold: 0.65,
+        activeThreshold: 0.68,
         requiredIllumination: 1,
       },
     ],
+    // Limited environmental hazards: a single localized basin eddy so focus remains on optics & pressure
     tideEddies: [
       {
-        id: "eddy-west-causeway",
-        routeName: "West Causeway",
+        id: "eddy-central-lagoon",
+        routeName: "Central Lagoon",
         baseX: 435,
-        baseY: 618,
-        surgeX: 502,
-        surgeY: 408,
-        radius: 38,
-        strength: 165,
-        spinSpeed: -2.4,
-        cycleDuration: 18,
-        warningTime: 3.2,
-        holdTime: 6.2,
-        phase: 0.1,
-      },
-      {
-        id: "eddy-east-approach",
-        routeName: "East Terrace Route",
-        baseX: 895,
-        baseY: 618,
-        surgeX: 774,
-        surgeY: 424,
-        radius: 38,
-        strength: 165,
-        spinSpeed: 2.5,
-        cycleDuration: 18,
-        warningTime: 3.2,
-        holdTime: 6.2,
-        phase: 0.55,
-      },
-      {
-        id: "eddy-west-rim",
-        routeName: "West Rim Ledge",
-        baseX: 238,
-        baseY: 409,
-        surgeX: 356,
-        surgeY: 374,
-        radius: 32,
-        strength: 140,
-        spinSpeed: 2.2,
-        cycleDuration: 16,
+        baseY: 632,
+        surgeX: 435,
+        surgeY: 612,
+        radius: 30,
+        strength: 110,
+        spinSpeed: -1.8,
+        cycleDuration: 22,
         warningTime: 3.0,
         holdTime: 5.0,
-        phase: 0.32,
+        phase: 0.25,
       },
     ],
   }),
@@ -1909,7 +1893,7 @@ function updateHeliostatControls(dt) {
     };
   }
 
-  // Quick keyboard node selection (1 / 2 / 3 / Tab)
+  // Quick keyboard node selection (1 / 2 / 3 / 4 / Tab)
   if (wasKeyPressed("Digit1") && gameState.mirrorNodes[0]) {
     gameState.selectedMirrorId = gameState.mirrorNodes[0].id;
     gameState.tutorialProgress.hasSelectedMirror = true;
@@ -1922,6 +1906,10 @@ function updateHeliostatControls(dt) {
     gameState.selectedMirrorId = gameState.mirrorNodes[2].id;
     gameState.tutorialProgress.hasSelectedMirror = true;
     spawnPulseEffect(gameState.mirrorNodes[2].x, gameState.mirrorNodes[2].pivotY, CONFIG.COLORS.accent);
+  } else if (wasKeyPressed("Digit4") && gameState.mirrorNodes[3]) {
+    gameState.selectedMirrorId = gameState.mirrorNodes[3].id;
+    gameState.tutorialProgress.hasSelectedMirror = true;
+    spawnPulseEffect(gameState.mirrorNodes[3].x, gameState.mirrorNodes[3].pivotY, CONFIG.COLORS.accent);
   } else if (wasKeyPressed("Tab") && gameState.mirrorNodes.length > 1) {
     const idx = gameState.mirrorNodes.findIndex((m) => m.id === gameState.selectedMirrorId);
     const next = gameState.mirrorNodes[(idx + 1) % gameState.mirrorNodes.length];
@@ -4870,7 +4858,7 @@ function renderHud(ctx) {
   ctx.fillStyle = CONFIG.COLORS.textMuted;
   ctx.textAlign = "center";
   ctx.fillText(
-    "[WASD/Arrows] Move  •  [Click/1/2/3/Tab] Select  •  [Drag/G] Reposition  •  [Q/E] Rotate  •  [Z/X] Height  •  [C] Link  •  [V] Vent",
+    "[WASD/Arrows] Move  •  [Click/1-4/Tab] Select  •  [Drag/G] Reposition  •  [Q/E] Rotate  •  [Z/X] Height  •  [C] Link  •  [V] Vent",
     CONFIG.WIDTH / 2,
     CONFIG.HEIGHT - 19
   );
