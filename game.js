@@ -180,6 +180,7 @@ const gameState = {
   effects: {
     splashes: [],
     pulses: [],
+    particles: [],
   },
   statusBanner: {
     text: "",
@@ -270,6 +271,9 @@ function initInput() {
 const SoundEngine = {
   ctx: null,
   lastRotateCue: 0,
+  lastBeamCue: 0,
+  lastSplashCue: 0,
+  lastHazardCue: 0,
 
   ensureContext() {
     if (typeof window === "undefined") return null;
@@ -343,6 +347,40 @@ const SoundEngine = {
   playCollectorActive() {
     this.playTone(523.25, 0.14, "triangle", 0.055, null, 0);
     this.playTone(783.99, 0.18, "triangle", 0.055, null, 0.07);
+  },
+
+  playBeamLocked() {
+    const now = typeof performance !== "undefined" ? performance.now() : 0;
+    if (now - this.lastBeamCue < 320) return;
+    this.lastBeamCue = now;
+    this.playTone(659.25, 0.1, "sine", 0.04, 880);
+  },
+
+  playReposition() {
+    this.playTone(340, 0.07, "triangle", 0.045, 480, 0);
+    this.playTone(520, 0.08, "triangle", 0.04, 620, 0.05);
+  },
+
+  playToggleMirror(engaged) {
+    if (engaged) {
+      this.playTone(460, 0.08, "triangle", 0.045, 680);
+    } else {
+      this.playTone(420, 0.08, "triangle", 0.035, 290);
+    }
+  },
+
+  playSplash() {
+    const now = typeof performance !== "undefined" ? performance.now() : 0;
+    if (now - this.lastSplashCue < 340) return;
+    this.lastSplashCue = now;
+    this.playTone(320, 0.13, "sine", 0.045, 140);
+  },
+
+  playHazardBump() {
+    const now = typeof performance !== "undefined" ? performance.now() : 0;
+    if (now - this.lastHazardCue < 380) return;
+    this.lastHazardCue = now;
+    this.playTone(230, 0.14, "sawtooth", 0.032, 135);
   },
 
   playWarning() {
@@ -1547,6 +1585,8 @@ const LevelManager = {
 
     gameState.mirrorNodes = levelDef.mirrorNodes.map((m) => ({
       ...m,
+      displayAngle: m.angle,
+      rotationFeedbackTimer: 0,
       pivotY: m.y - m.mountHeight,
       pedestalRadius: CONFIG.HELIOSTAT.PEDESTAL_RADIUS,
       interactRadius: CONFIG.HELIOSTAT.INTERACT_RADIUS,
@@ -1660,6 +1700,7 @@ const LevelManager = {
     gameState.effects = {
       splashes: [],
       pulses: [],
+      particles: [],
     };
     gameState.statusBanner = { text: levelDef.name, timer: 2.2, tone: "info" };
 
@@ -2110,7 +2151,23 @@ function updateMovingCollectors(dt) {
     }
 
     c.hitBurstTimer = Math.max(0, (c.hitBurstTimer || 0) - dt);
-    const spinRate = c.isLit ? 2.6 : c.active ? 1.4 : 0.45;
+    const tBob = Math.sin(t * 2.6 + (c.pulsePhase || 0)) * 2.2;
+    c.y += tBob;
+
+    // Subtle luminous wake particle behind fast-gliding active/lit collectors
+    if ((c.isLit || c.active) && Math.random() < dt * 7) {
+      spawnEffectParticle(
+        c.x + (Math.random() - 0.5) * 10,
+        c.y + (Math.random() - 0.5) * 10,
+        (Math.random() - 0.5) * 14,
+        -12 - Math.random() * 14,
+        c.active ? "rgba(114, 245, 212, 0.78)" : "rgba(255, 232, 156, 0.72)",
+        1.6 + Math.random() * 1.4,
+        0.55
+      );
+    }
+
+    const spinRate = c.isLit ? 3.2 : c.active ? 1.8 : 0.45;
     c.spinAngle = (c.spinAngle || 0) + spinRate * dt;
   }
 }
@@ -2416,6 +2473,7 @@ function updateHeliostatControls(dt) {
       if (preview && preview.valid) {
         repositionMirrorMount(draggedMirror, preview.x, preview.y, preview.platformId);
         spawnPulseEffect(draggedMirror.x, draggedMirror.pivotY, "#72f5d4");
+        SoundEngine.playReposition();
         setStatusBanner(`Repositioned ${draggedMirror.name}`, "success", 1.8);
       } else {
         setStatusBanner(preview?.reason || "Place mirror mount on a dry rock ledge", "warn", 2.0);
@@ -2486,7 +2544,26 @@ function updateHeliostatControls(dt) {
     activeMirror.angle = Math.max(activeMirror.minAngle, Math.min(activeMirror.maxAngle, nextAngle));
     activeMirror.normal.x = Math.sin(activeMirror.angle);
     activeMirror.normal.y = -Math.cos(activeMirror.angle);
+    activeMirror.rotationFeedbackTimer = 0.22;
+    if (activeMirror.receivingLight && Math.random() < dt * 14) {
+      spawnEffectParticle(
+        activeMirror.x + (Math.random() - 0.5) * 18,
+        activeMirror.pivotY - 4 + (Math.random() - 0.5) * 8,
+        (Math.random() - 0.5) * 28,
+        -18 - Math.random() * 20,
+        "#fff2b8",
+        1.8,
+        0.38
+      );
+    }
     SoundEngine.playRotate();
+  }
+
+  // Smooth visual mirror angle interpolation & calibration decay
+  for (const m of gameState.mirrorNodes) {
+    if (typeof m.displayAngle !== "number") m.displayAngle = m.angle;
+    m.displayAngle += (m.angle - m.displayAngle) * Math.min(1, dt * 18);
+    m.rotationFeedbackTimer = Math.max(0, (m.rotationFeedbackTimer || 0) - dt);
   }
 
   let heightDir = 0;
@@ -2523,6 +2600,7 @@ function updateHeliostatControls(dt) {
         gameState.carryPreview = null;
         gameState.selectedMirrorId = carried.id;
         spawnPulseEffect(carried.x, carried.pivotY, "#72f5d4");
+        SoundEngine.playReposition();
         setStatusBanner(`Mounted ${carried.name} on rock ledge`, "success", 2.0);
       } else {
         setStatusBanner(gameState.carryPreview?.reason || "Move over dry rock to place mount", "warn", 2.0);
@@ -2530,6 +2608,7 @@ function updateHeliostatControls(dt) {
     } else if (nearby) {
       gameState.carryingMirrorId = nearby.id;
       gameState.selectedMirrorId = nearby.id;
+      SoundEngine.playSelect();
       setStatusBanner(`Carrying ${nearby.name} — Press G over dry rock to place`, "info", 2.4);
     } else {
       setStatusBanner("Move near a mirror node or drag with mouse to reposition", "info", 2.0);
@@ -2554,6 +2633,18 @@ function updateHeliostatControls(dt) {
     if (!player.inWaterHazard && !player.inTideEddy && gameState.pressureGauge > 0) {
       gameState.pressureGauge = Math.max(0, gameState.pressureGauge - 18);
       spawnPulseEffect(player.x, player.y, "#72f5d4");
+      for (let i = 0; i < 10; i++) {
+        const ang = -Math.PI + Math.random() * Math.PI;
+        spawnEffectParticle(
+          CONFIG.WIDTH / 2 + (Math.random() - 0.5) * 44,
+          104,
+          Math.cos(ang) * (35 + Math.random() * 45),
+          Math.sin(ang) * (28 + Math.random() * 35),
+          "#9cf7e6",
+          2.2 + Math.random() * 1.6,
+          0.55
+        );
+      }
       SoundEngine.playVent();
       setStatusBanner("Pressure Vented (-18)", "success", 1.4);
     } else if (player.inWaterHazard || player.inTideEddy) {
@@ -2574,6 +2665,7 @@ function updateHeliostatControls(dt) {
     } else if (interactTarget.interactionZoneActive && nearby && interactTarget.id === nearby.id) {
       gameState.selectedMirrorId = interactTarget.id;
       interactTarget.engaged = !interactTarget.engaged;
+      SoundEngine.playToggleMirror(interactTarget.engaged);
       spawnPulseEffect(
         interactTarget.x,
         interactTarget.pivotY,
@@ -2965,6 +3057,26 @@ function updateTideEddies(dt) {
     eddy.bounds.y = eddy.y - eddy.activeRadius;
     eddy.bounds.width = eddy.activeRadius * 2;
     eddy.bounds.height = eddy.activeRadius * 2;
+
+    // Emit swirling tidepool eddy foam & bioluminescent vortex particles
+    const spawnChance = eddy.state === "blocking" || eddy.state === "surging" ? 26 : eddy.state === "warning" ? 18 : 7;
+    if (Math.random() < dt * spawnChance) {
+      const orbitA = Math.random() * Math.PI * 2;
+      const dist = eddy.activeRadius * (0.45 + Math.random() * 0.6);
+      const tangentDir = Math.sign(eddy.spinSpeed || 1);
+      const px = eddy.x + Math.cos(orbitA) * dist;
+      const py = eddy.y + Math.sin(orbitA) * dist;
+      const speed = 28 + progress * 34;
+      const vx = (-Math.sin(orbitA) * tangentDir + Math.cos(orbitA) * 0.25) * speed;
+      const vy = (Math.cos(orbitA) * tangentDir + Math.sin(orbitA) * 0.25) * speed;
+      const color =
+        eddy.state === "warning"
+          ? "rgba(255, 210, 112, 0.85)"
+          : eddy.turbulent
+            ? "rgba(185, 252, 255, 0.9)"
+            : "rgba(140, 232, 248, 0.72)";
+      spawnEffectParticle(px, py, vx, vy, color, 1.7 + Math.random() * 1.6, 0.48 + Math.random() * 0.24);
+    }
   }
 
   // Check whether surging moon-tide eddies are disturbing anchored mirror mounts
@@ -2999,6 +3111,7 @@ function updateCollectorsAndObjectives(dt) {
       if (!collector.wasLit) {
         collector.hitBurstTimer = 0.42;
         spawnPulseEffect(collector.x, collector.y, "#ffe89c");
+        SoundEngine.playBeamLocked();
       }
       const relayBoost = collector.litByRelay ? 1.35 : 1.0;
       collector.illumination = Math.min(
@@ -3242,6 +3355,7 @@ function updatePressureSystem(dt) {
       );
       telemetry.warningCooldown = 3.0;
     } else if (telemetry.zone === "warning" && telemetry.previousZone === "safe") {
+      SoundEngine.playWarning();
       setStatusBanner(
         `Pressure Warning: ${reasons[0] || "Rebalance heliostat load"}`,
         "warn",
@@ -3318,6 +3432,36 @@ function updateEffects(dt) {
       pulses.splice(i, 1);
     }
   }
+
+  const particles = gameState.effects.particles;
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const pt = particles[i];
+    pt.x += pt.vx * dt;
+    pt.y += pt.vy * dt;
+    pt.vx *= 0.96;
+    pt.vy *= 0.96;
+    pt.life -= dt;
+    if (pt.life <= 0) {
+      particles.splice(i, 1);
+    }
+  }
+}
+
+function spawnEffectParticle(x, y, vx, vy, color, radius = 2, maxLife = 0.5) {
+  if (!gameState.effects.particles) {
+    gameState.effects.particles = [];
+  }
+  if (gameState.effects.particles.length >= 160) return;
+  gameState.effects.particles.push({
+    x,
+    y,
+    vx,
+    vy,
+    color,
+    radius,
+    life: maxLife,
+    maxLife,
+  });
 }
 
 function setStatusBanner(text, tone = "info", duration = 2.0) {
@@ -3703,6 +3847,7 @@ function resolvePlayerCollisions() {
     if (submergedDepth > 14) {
       // Deep water hazard: splash and return to last dry spot (pressure surge only when active)
       spawnSplashEffect(player.x, pool.y, 12);
+      SoundEngine.playSplash();
       if (gameState.pressureEnabled) {
         const surge = gameState.currentLevelData?.waterHazardSurge ?? 18;
         gameState.pressureGauge = Math.min(gameState.pressureLimit, gameState.pressureGauge + surge);
@@ -3792,6 +3937,7 @@ function resolvePlayerCollisions() {
 
     if (player.hazardFlashTimer <= 0) {
       spawnSplashEffect(player.x, player.y, 10);
+      SoundEngine.playHazardBump();
       setStatusBanner(
         `Moon-Tide Eddy Blocking ${eddy.routeName || "Route"}! Reposition around surge`,
         "warn",
@@ -3805,6 +3951,7 @@ function resolvePlayerCollisions() {
   if (touchedWater || hitEddy) {
     if (touchedWater && player.hazardFlashTimer <= 0) {
       spawnSplashEffect(player.x, player.y + player.radius * 0.4, 8);
+      SoundEngine.playSplash();
       setStatusBanner("Water Hazard — Keep clear of tidepools & cascades", "warn", 1.8);
       player.hazardFlashTimer = 0.35;
     }
@@ -4115,18 +4262,33 @@ function renderTidepoolBasins(ctx) {
     ctx.fillStyle = waterGrad;
     ctx.fillRect(pool.x, pool.waterY, pool.width, pool.depth);
 
-    // Animated underwater caustic ribbons
-    ctx.strokeStyle = "rgba(176, 248, 245, 0.24)";
+    // Animated dual-layer underwater caustic ribbons
+    const sunShimmer = 0.2 + 0.14 * (gameState.environment.sun.intensity ?? 1);
     ctx.lineWidth = 2;
     for (let row = 0; row < 3; row++) {
+      ctx.strokeStyle = row === 0 ? `rgba(255, 240, 185, ${sunShimmer * 0.72})` : `rgba(176, 248, 245, ${sunShimmer})`;
       ctx.beginPath();
-      const baseY = pool.waterY + 11 + row * (pool.depth * 0.27);
-      for (let px = pool.x - 10; px <= pool.x + pool.width + 10; px += 18) {
-        const py = baseY + Math.sin(px * 0.045 + t * pool.rippleSpeed + row * 1.4 + pool.phase) * 3.5;
+      const baseY = pool.waterY + 10 + row * (pool.depth * 0.26);
+      for (let px = pool.x - 10; px <= pool.x + pool.width + 10; px += 14) {
+        const py =
+          baseY +
+          Math.sin(px * 0.048 + t * pool.rippleSpeed + row * 1.4 + pool.phase) * 3.2 +
+          Math.cos(px * 0.028 - t * 1.1 + row) * 1.6;
         if (px === pool.x - 10) ctx.moveTo(px, py);
         else ctx.lineTo(px, py);
       }
       ctx.stroke();
+    }
+
+    // Gentle rising underwater micro-bubbles
+    for (let b = 0; b < 5; b++) {
+      const bx = pool.x + 24 + ((b * 79 + pool.width * 0.3) % Math.max(40, pool.width - 48));
+      const cycle = (t * 0.32 + b * 0.21 + pool.phase) % 1;
+      const by = pool.waterY + pool.depth - 6 - cycle * (pool.depth - 12);
+      ctx.fillStyle = `rgba(218, 252, 255, ${(1 - cycle) * 0.42})`;
+      ctx.beginPath();
+      ctx.arc(bx + Math.sin(t * 2.5 + b) * 3, by, 1.5 + (b % 2) * 0.8, 0, Math.PI * 2);
+      ctx.fill();
     }
 
     // Subtle submerged pebbles on pool floor
@@ -4211,13 +4373,29 @@ function renderWaterSurfaceAndReflections(ctx) {
 
     ctx.restore();
 
-    // Animated water meniscus / surface wave line
+    // Animated multi-harmonic water meniscus & luminous aqua foam crest
     ctx.save();
+    ctx.strokeStyle = "rgba(114, 245, 212, 0.28)";
+    ctx.lineWidth = 4.5;
+    ctx.beginPath();
+    for (let x = pool.x + 3; x <= pool.x + pool.width - 3; x += 8) {
+      const waveY =
+        pool.waterY +
+        Math.sin(x * 0.055 + t * pool.rippleSpeed * 1.45 + pool.phase) * 1.5 +
+        Math.cos(x * 0.032 - t * 1.2 + pool.phase) * 0.7;
+      if (x === pool.x + 3) ctx.moveTo(x, waveY + 1);
+      else ctx.lineTo(x, waveY + 1);
+    }
+    ctx.stroke();
+
     ctx.strokeStyle = CONFIG.COLORS.foam;
     ctx.lineWidth = 2;
     ctx.beginPath();
-    for (let x = pool.x + 3; x <= pool.x + pool.width - 3; x += 10) {
-      const waveY = pool.waterY + Math.sin(x * 0.06 + t * pool.rippleSpeed * 1.4 + pool.phase) * 1.5;
+    for (let x = pool.x + 3; x <= pool.x + pool.width - 3; x += 8) {
+      const waveY =
+        pool.waterY +
+        Math.sin(x * 0.055 + t * pool.rippleSpeed * 1.45 + pool.phase) * 1.5 +
+        Math.cos(x * 0.032 - t * 1.2 + pool.phase) * 0.7;
       if (x === pool.x + 3) ctx.moveTo(x, waveY);
       else ctx.lineTo(x, waveY);
     }
@@ -4582,6 +4760,16 @@ function renderTideEddies(ctx) {
       ctx.stroke();
     }
 
+    // Orbital swirling foam beads around spiral arms
+    for (let p = 0; p < 6; p++) {
+      const a = (p / 6) * Math.PI * 2 + Math.sin(t * 2 + p) * 0.25;
+      const pr = eddy.activeRadius * (0.45 + ((p % 3) * 0.24));
+      ctx.fillStyle = isBlocking ? "rgba(215, 252, 255, 0.78)" : "rgba(180, 244, 255, 0.56)";
+      ctx.beginPath();
+      ctx.arc(Math.cos(a) * pr, Math.sin(a) * pr, 1.8 + (p % 2) * 0.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     // Moon-tide luminous core
     ctx.fillStyle = eddy.turbulent ? "rgba(195, 252, 255, 0.65)" : "rgba(138, 232, 248, 0.34)";
     ctx.beginPath();
@@ -4675,10 +4863,31 @@ function renderNodeConnections(ctx) {
 
 function renderSolarBeams(ctx) {
   const inc = gameState.sunDirection;
+  const sun = gameState.environment.sun;
   const t = gameState.elapsedTime;
-  const intensity = gameState.environment.sun.intensity ?? 1;
+  const intensity = sun.intensity ?? 1;
 
   ctx.save();
+
+  // Subtle moving atmospheric sun rays drifting across the cove sky
+  for (let i = -2; i <= 2; i++) {
+    const sway = Math.sin(t * 0.45 + i * 1.1) * 0.04;
+    const dirX = inc.x + sway;
+    const dirY = inc.y;
+    const rayLen = 420;
+    const endX = sun.x + dirX * rayLen + i * 42;
+    const endY = sun.y + dirY * rayLen;
+    const skyRayGrad = ctx.createLinearGradient(sun.x, sun.y, endX, endY);
+    skyRayGrad.addColorStop(0, `rgba(255, 242, 185, ${0.09 * intensity})`);
+    skyRayGrad.addColorStop(1, "rgba(255, 242, 185, 0)");
+    ctx.strokeStyle = skyRayGrad;
+    ctx.lineWidth = 22 + Math.sin(t * 1.3 + i) * 6;
+    ctx.lineCap = "round";
+    ctx.beginPath();
+    ctx.moveTo(sun.x, sun.y);
+    ctx.lineTo(endX, endY);
+    ctx.stroke();
+  }
 
   // Visible incoming sunlight shafts aligned with sunDirection onto receiving mirrors
   for (const m of gameState.mirrorNodes) {
@@ -4692,27 +4901,29 @@ function renderSolarBeams(ctx) {
     sunGrad.addColorStop(
       1,
       m.engaged
-        ? `rgba(255, 236, 160, ${0.42 * intensity})`
+        ? `rgba(255, 236, 160, ${0.46 * intensity})`
         : `rgba(255, 236, 160, ${0.18 * intensity})`
     );
 
     ctx.strokeStyle = sunGrad;
-    ctx.lineWidth = m.engaged ? 9 : 5;
+    ctx.lineWidth = m.engaged ? 9 + Math.sin(t * 4.5 + m.x * 0.01) * 1.4 : 5;
     ctx.lineCap = "round";
     ctx.beginPath();
     ctx.moveTo(beamStartX, beamStartY);
     ctx.lineTo(m.x, m.pivotY);
     ctx.stroke();
 
-    // Animated incoming solar photon pulse
+    // Animated incoming solar photon stream (3 staggered motes)
     if (m.engaged) {
-      const travel = (t * 0.65) % 1;
-      const px = beamStartX + inc.x * shaftLen * travel;
-      const py = beamStartY + inc.y * shaftLen * travel;
-      ctx.fillStyle = "rgba(255, 248, 214, 0.72)";
-      ctx.beginPath();
-      ctx.arc(px, py, 2.8, 0, Math.PI * 2);
-      ctx.fill();
+      for (let k = 0; k < 3; k++) {
+        const travel = (t * 0.72 + k * 0.33) % 1;
+        const px = beamStartX + inc.x * shaftLen * travel;
+        const py = beamStartY + inc.y * shaftLen * travel;
+        ctx.fillStyle = `rgba(255, 248, 214, ${0.3 + travel * 0.55})`;
+        ctx.beginPath();
+        ctx.arc(px, py, 2.2 + travel * 1.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
   }
 
@@ -5172,10 +5383,37 @@ function renderMirrorNodes(ctx) {
       ctx.stroke();
     }
 
-    // Rotating heliostat mirror assembly
+    // Smooth rotating heliostat mirror gimbal & calibration feedback ring
+    const visualAngle = typeof m.displayAngle === "number" ? m.displayAngle : m.angle;
+    if ((m.rotationFeedbackTimer || 0) > 0 || isSelected) {
+      ctx.save();
+      const rotAlpha = m.rotationFeedbackTimer > 0 ? 0.65 : 0.25;
+      ctx.strokeStyle = `rgba(246, 185, 77, ${rotAlpha})`;
+      ctx.lineWidth = m.rotationFeedbackTimer > 0 ? 1.8 : 1;
+      ctx.beginPath();
+      ctx.arc(m.x, m.pivotY, 17, visualAngle - Math.PI * 0.65, visualAngle - Math.PI * 0.35);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     ctx.save();
     ctx.translate(m.x, m.pivotY);
-    ctx.rotate(m.angle);
+    ctx.rotate(visualAngle);
+
+    // Brass mechanical pivot gear behind mirror
+    ctx.fillStyle = "#c89d54";
+    ctx.beginPath();
+    ctx.arc(0, 1, 6.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.strokeStyle = "#7b5c29";
+    ctx.lineWidth = 1.2;
+    for (let tooth = 0; tooth < 4; tooth++) {
+      const ta = (tooth * Math.PI) / 4;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(ta) * -7.5, 1 + Math.sin(ta) * -7.5);
+      ctx.lineTo(Math.cos(ta) * 7.5, 1 + Math.sin(ta) * 7.5);
+      ctx.stroke();
+    }
 
     // Mirror backing plate
     ctx.fillStyle = "#3a4b57";
@@ -5343,6 +5581,15 @@ function renderEffects(ctx) {
     ctx.fillStyle = `rgba(195, 248, 255, ${alpha})`;
     ctx.beginPath();
     ctx.arc(drop.x, drop.y, drop.radius, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  for (const pt of gameState.effects.particles || []) {
+    const alpha = Math.max(0, pt.life / pt.maxLife);
+    ctx.globalAlpha = alpha;
+    ctx.fillStyle = pt.color;
+    ctx.beginPath();
+    ctx.arc(pt.x, pt.y, pt.radius, 0, Math.PI * 2);
     ctx.fill();
   }
 
@@ -6038,7 +6285,7 @@ function renderCentralPressureGauge(ctx) {
     ctx.stroke();
   }
 
-  // Animated dial needle
+  // Animated dial needle & luminous tip flare
   const needleAngle = startA + Math.PI * needleRatio;
   const nx = cx + Math.cos(needleAngle) * (radius - 4);
   const ny = cy + Math.sin(needleAngle) * (radius - 4);
@@ -6049,6 +6296,13 @@ function renderCentralPressureGauge(ctx) {
   ctx.moveTo(cx, cy);
   ctx.lineTo(nx, ny);
   ctx.stroke();
+
+  if (enabled && needleRatio > 0.08) {
+    ctx.fillStyle = zoneColor;
+    ctx.beginPath();
+    ctx.arc(nx, ny, zone === "critical" ? 3.4 + Math.sin(telemetry.pulsePhase) * 0.8 : 2.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   // Center pivot hub
   ctx.fillStyle = zoneColor;
