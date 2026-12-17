@@ -674,8 +674,8 @@ function createShelteredCoveLevel() {
     alpha: 0.25 + (idx % 4) * 0.1,
   }));
 
-  // Functional two-node heliostat system with adjustable sun-mirror mounts
-  const mirrorNodes = [
+  // Adjustable sun-mirror heliostat nodes (2-node in tutorial, expandable to 3+ nodes)
+  const mirrorNodes = options.mirrorNodes || [
     {
       id: "mirror-alpha",
       label: "Node A",
@@ -706,7 +706,7 @@ function createShelteredCoveLevel() {
     },
   ];
 
-  const nodeConnections = [
+  const nodeConnections = options.nodeConnections || [
     {
       id: "conn-alpha-beta",
       fromId: "mirror-alpha",
@@ -901,6 +901,8 @@ function createShelteredCoveLevel() {
     name: options.name || "Sheltered Cove Tidepools",
     isTutorial: Boolean(options.isTutorial),
     pressureEnabled: options.pressureEnabled ?? true,
+    collectorDecayRate: options.collectorDecayRate ?? 0.065,
+    safePressureRatio: options.safePressureRatio ?? 0.75,
     startDayProgress: options.startDayProgress ?? 0.14,
     dayDuration: options.dayDuration ?? 150,
     pressureLimit: options.pressureLimit ?? 100,
@@ -974,14 +976,89 @@ const LEVELS = [
   }),
   createShelteredCoveLevel({
     id: 2,
-    name: "High Tide Convergence",
+    name: "Tri-Node Tidepool Network",
     isTutorial: false,
     pressureEnabled: true,
-    startDayProgress: 0.1,
-    dayDuration: 58,
-    pressureLimit: 85,
-    minIllumination: 0.6,
-    objectiveText: "Maintain 60%+ illumination across faster tidal collectors",
+    collectorDecayRate: 0.085,
+    safePressureRatio: 0.75,
+    startDayProgress: 0.08,
+    dayDuration: 76,
+    pressureLimit: 100,
+    minIllumination: 0.68,
+    objectiveText: "Maintain 68%+ network illumination & keep pressure in safe range",
+    mirrorNodes: [
+      {
+        id: "mirror-alpha",
+        label: "Node A",
+        name: "Alpha Sun Mount",
+        x: 640,
+        y: 441,
+        platformId: "central-arch-rock",
+        mountHeight: 26,
+        angle: -Math.PI * 0.34,
+        engaged: true,
+        minAngle: -Math.PI * 0.92,
+        maxAngle: Math.PI * 0.92,
+      },
+      {
+        id: "mirror-beta",
+        label: "Node B",
+        name: "Beta East Mount",
+        x: 868,
+        y: 492,
+        platformId: "east-terrace",
+        mountHeight: 26,
+        angle: Math.PI * 0.22,
+        engaged: true,
+        minAngle: -Math.PI * 0.92,
+        maxAngle: Math.PI * 0.92,
+      },
+      {
+        id: "mirror-gamma",
+        label: "Node C",
+        name: "Gamma West Mount",
+        x: 432,
+        y: 513,
+        platformId: "west-outcrop",
+        mountHeight: 28,
+        angle: -Math.PI * 0.42,
+        engaged: true,
+        minAngle: -Math.PI * 0.92,
+        maxAngle: Math.PI * 0.92,
+      },
+    ],
+    nodeConnections: [
+      {
+        id: "conn-alpha-beta",
+        fromId: "mirror-alpha",
+        toId: "mirror-beta",
+        enabled: true,
+        lineOfSight: true,
+        relayActive: false,
+        relayBonusAwarded: false,
+        distance: 0,
+      },
+      {
+        id: "conn-alpha-gamma",
+        fromId: "mirror-alpha",
+        toId: "mirror-gamma",
+        enabled: true,
+        lineOfSight: true,
+        relayActive: false,
+        relayBonusAwarded: false,
+        distance: 0,
+      },
+      {
+        id: "conn-gamma-beta",
+        fromId: "mirror-gamma",
+        toId: "mirror-beta",
+        enabled: true,
+        lineOfSight: true,
+        relayActive: false,
+        relayBonusAwarded: false,
+        distance: 0,
+      },
+    ],
     collectors: [
       {
         id: "collector-west-rim",
@@ -989,12 +1066,12 @@ const LEVELS = [
         pattern: "horizontal_glide",
         anchorX: 245,
         anchorY: 368,
-        ampX: 68,
+        ampX: 64,
         ampY: 6,
-        speed: 0.65,
-        phase: 0.4,
+        speed: 0.44,
+        phase: 0.3,
         radius: 20,
-        activeThreshold: 0.6,
+        activeThreshold: 0.65,
         requiredIllumination: 1,
       },
       {
@@ -1003,34 +1080,47 @@ const LEVELS = [
         pattern: "orbit",
         anchorX: 1038,
         anchorY: 342,
-        ampX: 50,
+        ampX: 48,
         ampY: 11,
-        speed: 0.62,
-        phase: 1.4,
+        speed: 0.72,
+        phase: 1.2,
         radius: 20,
-        activeThreshold: 0.6,
+        activeThreshold: 0.65,
         requiredIllumination: 1,
       },
       {
         id: "collector-central-lagoon",
         name: "Central Lagoon Collector",
         pattern: "figure8",
-        anchorX: 465,
+        anchorX: 455,
         anchorY: 584,
-        ampX: 94,
+        ampX: 88,
         ampY: 12,
-        speed: 0.58,
-        phase: 2.3,
+        speed: 0.6,
+        phase: 2.0,
         radius: 21,
-        activeThreshold: 0.6,
+        activeThreshold: 0.65,
+        requiredIllumination: 1,
+      },
+      {
+        id: "collector-east-basin",
+        name: "East Basin Collector",
+        pattern: "horizontal_glide",
+        anchorX: 904,
+        anchorY: 582,
+        ampX: 82,
+        ampY: 9,
+        speed: 0.88,
+        phase: 2.9,
+        radius: 21,
+        activeThreshold: 0.65,
         requiredIllumination: 1,
       },
     ],
     tideEddies: [
-      { id: "eddy-west-rim", baseX: 238, baseY: 409, radius: 32, strength: 115, spinSpeed: 2.6, driftAmp: 28, driftSpeed: 0.85, phase: 0.2 },
-      { id: "eddy-upper-east", baseX: 1040, baseY: 382, radius: 30, strength: 110, spinSpeed: -2.5, driftAmp: 24, driftSpeed: 0.9, phase: 1.1 },
-      { id: "eddy-central-lagoon", baseX: 435, baseY: 632, radius: 56, strength: 155, spinSpeed: -2.2, driftAmp: 74, driftSpeed: 0.72, phase: 1.9 },
-      { id: "eddy-east-basin", baseX: 905, baseY: 634, radius: 54, strength: 150, spinSpeed: 2.3, driftAmp: 72, driftSpeed: 0.78, phase: 2.8 },
+      { id: "eddy-west-rim", baseX: 238, baseY: 409, radius: 30, strength: 105, spinSpeed: 2.2, driftAmp: 24, driftSpeed: 0.75, phase: 0.2 },
+      { id: "eddy-central-lagoon", baseX: 435, baseY: 632, radius: 48, strength: 130, spinSpeed: -1.9, driftAmp: 60, driftSpeed: 0.62, phase: 1.5 },
+      { id: "eddy-east-basin", baseX: 905, baseY: 634, radius: 48, strength: 130, spinSpeed: 2.0, driftAmp: 58, driftSpeed: 0.68, phase: 2.6 },
     ],
   }),
 ];
@@ -1663,7 +1753,7 @@ function updateHeliostatControls(dt) {
     };
   }
 
-  // Quick keyboard node selection (1 / 2 / Tab)
+  // Quick keyboard node selection (1 / 2 / 3 / Tab)
   if (wasKeyPressed("Digit1") && gameState.mirrorNodes[0]) {
     gameState.selectedMirrorId = gameState.mirrorNodes[0].id;
     gameState.tutorialProgress.hasSelectedMirror = true;
@@ -1672,6 +1762,10 @@ function updateHeliostatControls(dt) {
     gameState.selectedMirrorId = gameState.mirrorNodes[1].id;
     gameState.tutorialProgress.hasSelectedMirror = true;
     spawnPulseEffect(gameState.mirrorNodes[1].x, gameState.mirrorNodes[1].pivotY, CONFIG.COLORS.accent);
+  } else if (wasKeyPressed("Digit3") && gameState.mirrorNodes[2]) {
+    gameState.selectedMirrorId = gameState.mirrorNodes[2].id;
+    gameState.tutorialProgress.hasSelectedMirror = true;
+    spawnPulseEffect(gameState.mirrorNodes[2].x, gameState.mirrorNodes[2].pivotY, CONFIG.COLORS.accent);
   } else if (wasKeyPressed("Tab") && gameState.mirrorNodes.length > 1) {
     const idx = gameState.mirrorNodes.findIndex((m) => m.id === gameState.selectedMirrorId);
     const next = gameState.mirrorNodes[(idx + 1) % gameState.mirrorNodes.length];
@@ -1748,15 +1842,28 @@ function updateHeliostatControls(dt) {
     }
   }
 
-  // 5. Toggle node optical connection (C key)
+  // 5. Toggle node optical connections (C key) & manual pressure vent (V key)
   if (wasKeyPressed("KeyC") && gameState.nodeConnections.length > 0) {
-    const conn = gameState.nodeConnections[0];
-    conn.enabled = !conn.enabled;
+    const allEnabled = gameState.nodeConnections.every((conn) => conn.enabled);
+    const nextState = !allEnabled;
+    for (const conn of gameState.nodeConnections) {
+      conn.enabled = nextState;
+    }
     setStatusBanner(
-      conn.enabled ? "Heliostat Node Connection Linked" : "Heliostat Node Connection Unlinked",
-      conn.enabled ? "success" : "info",
+      nextState ? "Heliostat Network Links Enabled" : "Heliostat Network Links Unlinked",
+      nextState ? "success" : "info",
       1.8
     );
+  }
+
+  if (wasKeyPressed("KeyV") && gameState.pressureEnabled && player) {
+    if (!player.inWaterHazard && !player.inTideEddy && gameState.pressureGauge > 0) {
+      gameState.pressureGauge = Math.max(0, gameState.pressureGauge - 18);
+      spawnPulseEffect(player.x, player.y, "#72f5d4");
+      setStatusBanner("Pressure Vented (-18)", "success", 1.4);
+    } else if (player.inWaterHazard || player.inTideEddy) {
+      setStatusBanner("Move onto dry rock to vent pressure!", "warn", 1.6);
+    }
   }
 
   // 6. Keyboard-based interaction control (Space / F), strictly gated by interaction zone
@@ -2131,6 +2238,7 @@ function updateCollectorsAndObjectives(dt) {
   let activeCount = 0;
   const sunIntensity = gameState.environment.sun.intensity ?? 1;
 
+  const decayRate = gameState.currentLevelData?.collectorDecayRate ?? 0.065;
   for (const collector of gameState.collectors) {
     if (collector.isLit) {
       litCount += 1;
@@ -2144,7 +2252,7 @@ function updateCollectorsAndObjectives(dt) {
         collector.illumination + dt * 0.52 * relayBoost * Math.max(0.75, sunIntensity)
       );
     } else {
-      collector.illumination = Math.max(0, collector.illumination - dt * 0.065);
+      collector.illumination = Math.max(0, collector.illumination - dt * decayRate);
     }
 
     collector.charge = collector.illumination;
@@ -2202,8 +2310,10 @@ function updateCollectorsAndObjectives(dt) {
   if (gameState.dayProgress >= 1 && !obj.completed && gameState.mode === "playing") {
     const sufficientAtDusk = gameState.illuminationLevel >= obj.minIllumination;
     const sustainedEnough = obj.sustainedRatio >= 0.45;
+    const safeLimit = gameState.pressureLimit * (gameState.currentLevelData?.safePressureRatio ?? 0.75);
+    const pressureSafe = !gameState.pressureEnabled || gameState.pressureGauge <= safeLimit;
 
-    if (sufficientAtDusk && sustainedEnough) {
+    if (sufficientAtDusk && sustainedEnough && pressureSafe) {
       obj.completed = true;
       const pressureMargin = Math.max(0, gameState.pressureLimit - gameState.pressureGauge);
       const stabilityBonus = Math.round(obj.sustainedRatio * 400);
@@ -4264,12 +4374,29 @@ function renderHud(ctx) {
     ctx.roundRect(barX, barY, barW, barH, 4);
     ctx.fill();
   } else {
-    ctx.fillStyle = pressurePct > 0.75 ? "#ff6e6e" : pressurePct > 0.45 ? "#f6b94d" : "#5be6d0";
+    const safeRatio = gameState.currentLevelData?.safePressureRatio ?? 0.75;
+    const safeLimit = gameState.pressureLimit * safeRatio;
+    const safeTickX = barX + barW * safeRatio;
+
+    ctx.fillStyle =
+      gameState.pressureGauge >= safeLimit
+        ? "#ff6e6e"
+        : pressurePct > 0.45
+          ? "#f6b94d"
+          : "#5be6d0";
     if (pressurePct > 0) {
       ctx.beginPath();
       ctx.roundRect(barX, barY, Math.max(4, barW * pressurePct), barH, 4);
       ctx.fill();
     }
+
+    // Safe operating range marker
+    ctx.strokeStyle = "rgba(255, 255, 255, 0.75)";
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(safeTickX, barY - 2);
+    ctx.lineTo(safeTickX, barY + barH + 2);
+    ctx.stroke();
   }
 
   ctx.font = "11px 'Consolas', 'Courier New', monospace";
@@ -4292,13 +4419,13 @@ function renderHud(ctx) {
   // Bottom unobtrusive control bar
   ctx.fillStyle = "rgba(10, 18, 26, 0.52)";
   ctx.beginPath();
-  ctx.roundRect(CONFIG.WIDTH / 2 - 420, CONFIG.HEIGHT - 30, 840, 22, 6);
+  ctx.roundRect(CONFIG.WIDTH / 2 - 450, CONFIG.HEIGHT - 30, 900, 22, 6);
   ctx.fill();
   ctx.font = "11px 'Consolas', 'Courier New', monospace";
   ctx.fillStyle = CONFIG.COLORS.textMuted;
   ctx.textAlign = "center";
   ctx.fillText(
-    "[WASD/Arrows] Move  •  [Click/1/2/Tab] Select  •  [Drag/G] Reposition  •  [Q/E] Rotate  •  [Z/X] Height  •  [C] Link  •  [Space/F] Engage",
+    "[WASD/Arrows] Move  •  [Click/1/2/3/Tab] Select  •  [Drag/G] Reposition  •  [Q/E] Rotate  •  [Z/X] Height  •  [C] Link  •  [V] Vent",
     CONFIG.WIDTH / 2,
     CONFIG.HEIGHT - 19
   );
