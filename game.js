@@ -1075,14 +1075,15 @@ function update(dt) {
 function updateSunFromDayProgress() {
   const dp = Math.max(0, Math.min(1, gameState.dayProgress));
 
-  // Sun sweeps smoothly across the cove sky from upper-east to upper-west
-  const sunX = 1080 - dp * 880;
-  const sunY = 178 - Math.sin(dp * Math.PI) * 96;
+  // Sun moves gradually across the sky arc from east (right) to west (left)
+  const sunX = 1120 - dp * 960;
+  const sunY = 186 - Math.sin(dp * Math.PI) * 108;
   gameState.environment.sun.x = sunX;
   gameState.environment.sun.y = sunY;
+  gameState.environment.sun.intensity = 0.62 + 0.38 * Math.sin(dp * Math.PI);
 
-  // Incoming ray direction pointing downward into the cove
-  gameState.sunAngle = Math.PI * 0.8 - dp * Math.PI * 0.6;
+  // Incoming light direction points straight from the sun into the sheltered cove
+  gameState.sunAngle = Math.atan2(460 - sunY, 640 - sunX);
   gameState.sunDirection = {
     x: Math.cos(gameState.sunAngle),
     y: Math.sin(gameState.sunAngle),
@@ -1493,12 +1494,17 @@ function updateSolarSystem(dt) {
     m.normal.x = Math.sin(m.angle);
     m.normal.y = -Math.cos(m.angle);
     m.receivingLight = false;
+    m.sunOccluded = false;
     m.receivingFromNodeId = null;
     m.reflectedRays = [];
+    m.targetVerified = false;
+    m.verifiedTargetName = null;
+    m.reflectionData = null;
   }
 
   for (const c of gameState.collectors) {
     c.isLit = false;
+    c.verifyingPaths = [];
     c.pulsePhase += dt * 3;
   }
 
@@ -1506,12 +1512,22 @@ function updateSolarSystem(dt) {
   for (const m of gameState.mirrorNodes) {
     if (!isMirrorAnchored(m)) continue;
 
-    // Sunlight enters along sunDirection; mirror reflects if its normal faces incoming sun
+    // Verify incoming sunlight isn't occluded by cove cliffs or rock platforms
+    const sunBlocked = Collision.isSegmentBlockedByPolygons(
+      m.x - inc.x * 650,
+      m.pivotY - inc.y * 650,
+      m.x,
+      m.pivotY,
+      gameState.colliders
+    );
+    m.sunOccluded = sunBlocked;
+
+    // Mirror reflects if direct sunlight reaches it and its reflective normal faces the sun
     const facingSunDot = m.normal.x * -inc.x + m.normal.y * -inc.y;
-    if (facingSunDot > 0.05) {
+    if (!sunBlocked && facingSunDot > 0.05) {
       m.receivingLight = true;
       if (m.engaged) {
-        traceMirrorReflectionChain(m, inc.x, inc.y, 0, new Set([m.id]), false, null);
+        traceMirrorReflectionChain(m, inc.x, inc.y, 0, new Set([m.id]), false, null, m.label);
       }
     }
   }
@@ -1544,34 +1560,64 @@ function markNodeConnectionRelay(nodeAId, nodeBId) {
   return false;
 }
 
-function traceMirrorReflectionChain(mirror, incX, incY, depth, visited, isRelay, sourceNodeId) {
-  if (depth >= CONFIG.HELIOSTAT.MAX_BOUNCES) return;
-  if (!isMirrorAnchored(mirror)) return;
+function traceMirrorReflectionChain(
+  mirror,
+  incX,
+  incY,
+  depth,
+  visited,
+  isRelay,
+  sourceNodeId,
+  pathLabel
+) {
+  if (depth >= CONFIG.HELIOSTAT.MAX_BOUNCES) {
+    return { verified: false, targetName: null };
+  }
+  if (!isMirrorAnchored(mirror)) {
+    return { verified: false, targetName: null };
+  }
 
   const nx = mirror.normal.x;
   const ny = mirror.normal.y;
   const dot = incX * nx + incY * ny;
-  if (dot >= -0.02) return;
+  if (dot >= -0.02) {
+    return { verified: false, targetName: null };
+  }
 
+  // Law of reflection: R = I - 2 * (I · N) * N
   let rx = incX - 2 * dot * nx;
   let ry = incY - 2 * dot * ny;
   const rLen = Math.hypot(rx, ry) || 1;
   rx /= rLen;
   ry /= rLen;
 
+  const incidentAngleDeg = Math.round(((Math.atan2(incY, incX) * 180) / Math.PI + 360) % 360);
+  const reflectionAngleDeg = Math.round(((Math.atan2(ry, rx) * 180) / Math.PI + 360) % 360);
+
   const hit = castSolarRay(mirror.x, mirror.pivotY, rx, ry, mirror.id);
-  mirror.reflectedRays.push({
+  const rayRecord = {
     x1: mirror.x,
     y1: mirror.pivotY,
     x2: hit.x,
     y2: hit.y,
+    dx: rx,
+    dy: ry,
+    length: hit.t,
     hitType: hit.type,
     isRelay,
     sourceNodeId,
-  });
+    verified: false,
+  };
+  mirror.reflectedRays.push(rayRecord);
+
+  let verifiedResult = { verified: false, targetName: null };
 
   if (hit.type === "collector" && hit.target) {
     hit.target.isLit = true;
+    hit.target.verifyingPaths.push(pathLabel);
+    rayRecord.verified = true;
+    verifiedResult = { verified: true, targetName: hit.target.name };
+
     if (!mirror.alignedBonusAwarded) {
       mirror.alignedBonusAwarded = true;
       gameState.score += 150;
@@ -1584,9 +1630,36 @@ function traceMirrorReflectionChain(mirror, incX, incY, depth, visited, isRelay,
     const connected = markNodeConnectionRelay(mirror.id, targetNode.id);
     if (targetNode.engaged && (connected || gameState.nodeConnections.length === 0)) {
       visited.add(targetNode.id);
-      traceMirrorReflectionChain(targetNode, rx, ry, depth + 1, visited, true, mirror.id);
+      const relayResult = traceMirrorReflectionChain(
+        targetNode,
+        rx,
+        ry,
+        depth + 1,
+        visited,
+        true,
+        mirror.id,
+        `${pathLabel} → ${targetNode.label}`
+      );
+      if (relayResult.verified) {
+        rayRecord.verified = true;
+        verifiedResult = relayResult;
+      }
     }
   }
+
+  mirror.targetVerified = mirror.targetVerified || verifiedResult.verified;
+  if (verifiedResult.targetName) {
+    mirror.verifiedTargetName = verifiedResult.targetName;
+  }
+  mirror.reflectionData = {
+    incidentAngleDeg,
+    reflectionAngleDeg,
+    hitType: hit.type,
+    targetName: verifiedResult.targetName || hit.target?.name || null,
+    verified: mirror.targetVerified,
+  };
+
+  return verifiedResult;
 }
 
 function castSolarRay(ox, oy, dx, dy, ignoreMirrorId) {
@@ -2205,17 +2278,57 @@ function render(ctx) {
   }
 }
 
+function lerpHexColor(hexA, hexB, t) {
+  const clampT = Math.max(0, Math.min(1, t));
+  const a = parseInt(hexA.slice(1), 16);
+  const b = parseInt(hexB.slice(1), 16);
+  const r = Math.round(((a >> 16) & 255) + (((b >> 16) & 255) - ((a >> 16) & 255)) * clampT);
+  const g = Math.round(((a >> 8) & 255) + (((b >> 8) & 255) - ((a >> 8) & 255)) * clampT);
+  const bl = Math.round((a & 255) + ((b & 255) - (a & 255)) * clampT);
+  return `rgb(${r}, ${g}, ${bl})`;
+}
+
 function renderBackground(ctx) {
   const { sun, clouds } = gameState.environment;
+  const dp = Math.max(0, Math.min(1, gameState.dayProgress));
 
-  // Coastal sky gradient shifts slightly warmer as dayProgress advances
-  const duskMix = Math.max(0, (gameState.dayProgress - 0.55) / 0.45);
+  // Smooth daylight palette transition: Dawn (0.0) -> Noon (0.5) -> Sunset (1.0)
+  let topColor;
+  let midColor;
+  let horizonColor;
+  if (dp < 0.5) {
+    const t = dp * 2;
+    topColor = lerpHexColor("#3b4c7a", CONFIG.COLORS.skyTop, t);
+    midColor = lerpHexColor("#9293a8", CONFIG.COLORS.skyMid, t);
+    horizonColor = lerpHexColor("#f4be95", CONFIG.COLORS.skyHorizon, t);
+  } else {
+    const t = (dp - 0.5) * 2;
+    topColor = lerpHexColor(CONFIG.COLORS.skyTop, "#253154", t);
+    midColor = lerpHexColor(CONFIG.COLORS.skyMid, "#b26f6c", t);
+    horizonColor = lerpHexColor(CONFIG.COLORS.skyHorizon, "#f29d63", t);
+  }
+
   const skyGrad = ctx.createLinearGradient(0, 0, 0, 340);
-  skyGrad.addColorStop(0, duskMix > 0.2 ? "#284c74" : CONFIG.COLORS.skyTop);
-  skyGrad.addColorStop(0.58, duskMix > 0.2 ? "#7a95ad" : CONFIG.COLORS.skyMid);
-  skyGrad.addColorStop(1, CONFIG.COLORS.skyHorizon);
+  skyGrad.addColorStop(0, topColor);
+  skyGrad.addColorStop(0.58, midColor);
+  skyGrad.addColorStop(1, horizonColor);
   ctx.fillStyle = skyGrad;
   ctx.fillRect(0, 0, CONFIG.WIDTH, CONFIG.HEIGHT);
+
+  // Subtle solar trajectory arc across the sky
+  ctx.save();
+  ctx.strokeStyle = "rgba(255, 244, 208, 0.16)";
+  ctx.lineWidth = 1.5;
+  ctx.setLineDash([4, 8]);
+  ctx.beginPath();
+  for (let s = 0; s <= 1.001; s += 0.05) {
+    const ax = 1120 - s * 960;
+    const ay = 186 - Math.sin(s * Math.PI) * 108;
+    if (s === 0) ctx.moveTo(ax, ay);
+    else ctx.lineTo(ax, ay);
+  }
+  ctx.stroke();
+  ctx.restore();
 
   // Warm solar halo & sun disc
   const sunGlow = ctx.createRadialGradient(sun.x, sun.y, 10, sun.x, sun.y, 260);
@@ -2226,7 +2339,7 @@ function renderBackground(ctx) {
   ctx.fillRect(sun.x - 260, sun.y - 260, 520, 520);
 
   ctx.save();
-  ctx.fillStyle = CONFIG.COLORS.sunCore;
+  ctx.fillStyle = dp > 0.78 ? "#ffd79c" : CONFIG.COLORS.sunCore;
   ctx.beginPath();
   ctx.arc(sun.x, sun.y, sun.radius, 0, Math.PI * 2);
   ctx.fill();
@@ -2835,25 +2948,44 @@ function renderNodeConnections(ctx) {
 function renderSolarBeams(ctx) {
   const inc = gameState.sunDirection;
   const t = gameState.elapsedTime;
+  const intensity = gameState.environment.sun.intensity ?? 1;
 
   ctx.save();
 
-  // Subtle incoming sunlight shafts hitting engaged/lit mirrors
+  // Visible incoming sunlight shafts aligned with sunDirection onto receiving mirrors
   for (const m of gameState.mirrorNodes) {
     if (!m.receivingLight || !isMirrorAnchored(m)) continue;
-    const beamStartX = m.x - inc.x * 280;
-    const beamStartY = m.pivotY - inc.y * 280;
+    const shaftLen = 360;
+    const beamStartX = m.x - inc.x * shaftLen;
+    const beamStartY = m.pivotY - inc.y * shaftLen;
 
     const sunGrad = ctx.createLinearGradient(beamStartX, beamStartY, m.x, m.pivotY);
-    sunGrad.addColorStop(0, "rgba(255, 240, 175, 0)");
-    sunGrad.addColorStop(1, m.engaged ? "rgba(255, 236, 160, 0.34)" : "rgba(255, 236, 160, 0.14)");
+    sunGrad.addColorStop(0, "rgba(255, 242, 185, 0)");
+    sunGrad.addColorStop(
+      1,
+      m.engaged
+        ? `rgba(255, 236, 160, ${0.42 * intensity})`
+        : `rgba(255, 236, 160, ${0.18 * intensity})`
+    );
 
     ctx.strokeStyle = sunGrad;
-    ctx.lineWidth = m.engaged ? 7 : 4;
+    ctx.lineWidth = m.engaged ? 9 : 5;
+    ctx.lineCap = "round";
     ctx.beginPath();
     ctx.moveTo(beamStartX, beamStartY);
     ctx.lineTo(m.x, m.pivotY);
     ctx.stroke();
+
+    // Animated incoming solar photon pulse
+    if (m.engaged) {
+      const travel = (t * 0.65) % 1;
+      const px = beamStartX + inc.x * shaftLen * travel;
+      const py = beamStartY + inc.y * shaftLen * travel;
+      ctx.fillStyle = "rgba(255, 248, 214, 0.72)";
+      ctx.beginPath();
+      ctx.arc(px, py, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   // Reflected beams from engaged mirrorNodes (direct + relayed between nodes)
@@ -2861,30 +2993,45 @@ function renderSolarBeams(ctx) {
     if (!m.reflectedRays || m.reflectedRays.length === 0) continue;
 
     for (const ray of m.reflectedRays) {
-      const { x1, y1, x2, y2, hitType, isRelay } = ray;
+      const { x1, y1, x2, y2, hitType, isRelay, verified, length } = ray;
 
-      ctx.strokeStyle = isRelay
-        ? "rgba(114, 245, 212, 0.44)"
-        : hitType === "collector"
-          ? "rgba(155, 255, 224, 0.38)"
-          : "rgba(255, 224, 130, 0.28)";
-      ctx.lineWidth = (isRelay ? 12 : 10) + Math.sin(t * 6) * 1.2;
+      ctx.strokeStyle = verified
+        ? "rgba(114, 245, 212, 0.48)"
+        : isRelay
+          ? "rgba(114, 245, 212, 0.36)"
+          : "rgba(255, 224, 130, 0.3)";
+      ctx.lineWidth = (verified || isRelay ? 12 : 10) + Math.sin(t * 6) * 1.2;
       ctx.lineCap = "round";
       ctx.beginPath();
       ctx.moveTo(x1, y1);
       ctx.lineTo(x2, y2);
       ctx.stroke();
 
-      ctx.strokeStyle = isRelay ? "#c7fff0" : hitType === "collector" ? "#eafff7" : "#fff5cc";
-      ctx.lineWidth = isRelay ? 3.5 : 3;
+      ctx.strokeStyle = verified || hitType === "collector" ? "#eafff7" : isRelay ? "#c7fff0" : "#fff5cc";
+      ctx.lineWidth = verified || isRelay ? 3.6 : 3;
       ctx.beginPath();
       ctx.moveTo(x1, y1);
       ctx.lineTo(x2, y2);
       ctx.stroke();
 
-      ctx.fillStyle = hitType === "collector" || hitType === "mirror" ? "#72f5d4" : "#ffe69c";
+      // Travelling directional photons along reflected beam
+      if (length > 24) {
+        const pulseSpeed = 240;
+        const step = 90;
+        const offset = (t * pulseSpeed) % step;
+        for (let d = offset; d < length; d += step) {
+          const px = x1 + ray.dx * d;
+          const py = y1 + ray.dy * d;
+          ctx.fillStyle = verified ? "#9effea" : "#fff7d1";
+          ctx.beginPath();
+          ctx.arc(px, py, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      ctx.fillStyle = verified || hitType === "collector" || hitType === "mirror" ? "#72f5d4" : "#ffe69c";
       ctx.beginPath();
-      ctx.arc(x2, y2, hitType === "collector" || hitType === "mirror" ? 6 : 4, 0, Math.PI * 2);
+      ctx.arc(x2, y2, hitType === "collector" || hitType === "mirror" ? 6.5 : 4, 0, Math.PI * 2);
       ctx.fill();
     }
   }
@@ -2939,6 +3086,24 @@ function renderCollectors(ctx) {
     ctx.lineTo(c.x - 8, c.y);
     ctx.closePath();
     ctx.fill();
+
+    // Target verification badge when receiving beam or stabilized
+    if (c.isLit || c.activated) {
+      const badgeText = c.isLit && c.verifyingPaths?.length
+        ? `VERIFIED (${c.verifyingPaths[0]})`
+        : "STABILIZED";
+      ctx.font = "600 10px 'Consolas', 'Courier New', monospace";
+      const bw = ctx.measureText(badgeText).width + 10;
+      const by = c.y + c.radius + 14;
+      ctx.fillStyle = "rgba(10, 18, 26, 0.76)";
+      ctx.beginPath();
+      ctx.roundRect(c.x - bw / 2, by - 8, bw, 16, 4);
+      ctx.fill();
+      ctx.fillStyle = c.activated ? "#8efbe2" : "#ffe8a6";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(badgeText, c.x, by);
+    }
 
     ctx.restore();
   }
@@ -3302,13 +3467,14 @@ function renderHud(ctx) {
     29
   );
 
-  // Collectors & Illumination readout
+  // Collectors, Illumination & Daylight Solar Angle readout
+  const sunDeg = Math.round(((gameState.sunAngle * 180) / Math.PI + 360) % 360);
   ctx.font = "600 12px 'Consolas', 'Courier New', monospace";
   ctx.fillStyle = obj.completed ? "#72f5d4" : "#ffe6ad";
   ctx.textAlign = "center";
   ctx.fillText(
-    `COLLECTORS ${obj.collectorsActivated}/${obj.collectorsRequired}  |  ILLUM ${illumPct}%  |  DAY ${dayPct}%`,
-    CONFIG.WIDTH * 0.52,
+    `TARGETS ${obj.collectorsActivated}/${obj.collectorsRequired}  |  ILLUM ${illumPct}%  |  SUN ${sunDeg}° (${dayPct}%)`,
+    CONFIG.WIDTH * 0.5,
     29
   );
 
