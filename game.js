@@ -100,6 +100,9 @@ const gameState = {
   completedLevels: [],
   bestScore: 0,
   levelSelectOpen: false,
+  tutorialModalOpen: false,
+  transitionAlpha: 0,
+  failureReason: "",
   soundEnabled: true,
   score: 0,
   scoreAccumulator: 0,
@@ -483,7 +486,7 @@ function wasKeyPressed(code) {
  * 4. LEVEL MANAGEMENT
  * ========================================================================== */
 
-function createShelteredCoveLevel() {
+function createShelteredCoveLevel(options = {}) {
   // All coordinates live cleanly inside the single-screen 1280x720 playfield.
   const platforms = [
     // Outer sheltered cove cliff walls & floor foundation
@@ -643,6 +646,25 @@ function createShelteredCoveLevel() {
       wetEdge: true,
     },
   ];
+
+  // Tighten every platform AABB from its exact polygon vertices for reliable broadphase culling
+  for (const p of platforms) {
+    if (!p.points || p.points.length === 0) continue;
+    let minX = Infinity;
+    let minY = Infinity;
+    let maxX = -Infinity;
+    let maxY = -Infinity;
+    for (const pt of p.points) {
+      if (pt.x < minX) minX = pt.x;
+      if (pt.y < minY) minY = pt.y;
+      if (pt.x > maxX) maxX = pt.x;
+      if (pt.y > maxY) maxY = pt.y;
+    }
+    p.x = minX;
+    p.y = minY;
+    p.width = maxX - minX;
+    p.height = maxY - minY;
+  }
 
   // Interconnected tidepool basins (rendered with depth, caustics, and water reflections)
   const pools = [
@@ -1099,8 +1121,8 @@ const LEVELS = [
     collectorDecayRate: 0.055,
     safePressureRatio: 1.0,
     waterHazardSurge: 0,
-    startDayProgress: 0.08,
-    dayDuration: 72,
+    startDayProgress: 0.14,
+    dayDuration: 68,
     pressureLimit: 100,
     minIllumination: 0.5,
     alphaAngle: -Math.PI * 0.25,
@@ -1122,12 +1144,12 @@ const LEVELS = [
         requiredIllumination: 1,
       },
       {
-        id: "collector-east-basin",
-        name: "East Basin Collector",
+        id: "collector-upper-east",
+        name: "Upper East Collector",
         pattern: "orbit",
-        anchorX: 904,
-        anchorY: 582,
-        ampX: 46,
+        anchorX: 1020,
+        anchorY: 344,
+        ampX: 42,
         ampY: 10,
         speed: 0.32,
         phase: 1.8,
@@ -1151,7 +1173,7 @@ const LEVELS = [
     collectorDecayRate: 0.075,
     safePressureRatio: 0.8,
     waterHazardSurge: 14,
-    startDayProgress: 0.08,
+    startDayProgress: 0.14,
     dayDuration: 58,
     pressureLimit: 100,
     minIllumination: 0.62,
@@ -1174,10 +1196,10 @@ const LEVELS = [
         id: "mirror-beta",
         label: "Node B",
         name: "Beta East Mount",
-        x: 868,
-        y: 492,
+        x: 844,
+        y: 490,
         platformId: "east-terrace",
-        mountHeight: 26,
+        mountHeight: 30,
         angle: Math.PI * 0.22,
         engaged: true,
         minAngle: -Math.PI * 0.92,
@@ -1187,10 +1209,10 @@ const LEVELS = [
         id: "mirror-gamma",
         label: "Node C",
         name: "Gamma West Mount",
-        x: 432,
-        y: 513,
+        x: 472,
+        y: 514,
         platformId: "west-outcrop",
-        mountHeight: 28,
+        mountHeight: 32,
         angle: -Math.PI * 0.42,
         engaged: true,
         minAngle: -Math.PI * 0.92,
@@ -1208,7 +1230,7 @@ const LEVELS = [
         name: "West Rim Collector",
         pattern: "horizontal_glide",
         anchorX: 245,
-        anchorY: 368,
+        anchorY: 344,
         ampX: 58,
         ampY: 5,
         speed: 0.42,
@@ -1277,11 +1299,11 @@ const LEVELS = [
     collectorDecayRate: 0.095,
     safePressureRatio: 0.75,
     waterHazardSurge: 18,
-    startDayProgress: 0.08,
-    dayDuration: 48,
-    pressureLimit: 90,
+    startDayProgress: 0.14,
+    dayDuration: 52,
+    pressureLimit: 92,
     minIllumination: 0.7,
-    objectiveText: "Maintain 70%+ illumination & keep pressure under 68/90",
+    objectiveText: "Maintain 70%+ illumination & keep pressure under 69/92",
     mirrorNodes: [
       {
         id: "mirror-alpha",
@@ -1300,10 +1322,10 @@ const LEVELS = [
         id: "mirror-beta",
         label: "Node B",
         name: "Beta East Mount",
-        x: 868,
-        y: 492,
+        x: 844,
+        y: 490,
         platformId: "east-terrace",
-        mountHeight: 26,
+        mountHeight: 30,
         angle: Math.PI * 0.22,
         engaged: true,
         minAngle: -Math.PI * 0.92,
@@ -1313,10 +1335,10 @@ const LEVELS = [
         id: "mirror-gamma",
         label: "Node C",
         name: "Gamma West Mount",
-        x: 432,
-        y: 513,
+        x: 472,
+        y: 514,
         platformId: "west-outcrop",
-        mountHeight: 28,
+        mountHeight: 32,
         angle: -Math.PI * 0.42,
         engaged: true,
         minAngle: -Math.PI * 0.92,
@@ -1326,10 +1348,10 @@ const LEVELS = [
         id: "mirror-delta",
         label: "Node D",
         name: "Delta Rim Mount",
-        x: 1028,
-        y: 380,
+        x: 992,
+        y: 378,
         platformId: "upper-right-shelf",
-        mountHeight: 24,
+        mountHeight: 26,
         angle: Math.PI * 0.32,
         engaged: true,
         minAngle: -Math.PI * 0.92,
@@ -1342,8 +1364,8 @@ const LEVELS = [
       { id: "conn-beta-delta", fromId: "mirror-beta", toId: "mirror-delta", enabled: true, lineOfSight: true, relayActive: false, relayBonusAwarded: false, distance: 0 },
     ],
     collectors: [
-      { id: "collector-west-rim", name: "West Rim Collector", pattern: "horizontal_glide", anchorX: 245, anchorY: 368, ampX: 64, ampY: 6, speed: 0.48, phase: 0.3, radius: 20, activeThreshold: 0.68, requiredIllumination: 1 },
-      { id: "collector-upper-east", name: "Upper East Collector", pattern: "orbit", anchorX: 1038, anchorY: 342, ampX: 48, ampY: 11, speed: 0.76, phase: 1.2, radius: 20, activeThreshold: 0.68, requiredIllumination: 1 },
+      { id: "collector-west-rim", name: "West Rim Collector", pattern: "horizontal_glide", anchorX: 245, anchorY: 340, ampX: 64, ampY: 6, speed: 0.48, phase: 0.3, radius: 20, activeThreshold: 0.68, requiredIllumination: 1 },
+      { id: "collector-upper-east", name: "Upper East Collector", pattern: "orbit", anchorX: 1038, anchorY: 306, ampX: 48, ampY: 11, speed: 0.76, phase: 1.2, radius: 20, activeThreshold: 0.68, requiredIllumination: 1 },
       { id: "collector-central-lagoon", name: "Central Lagoon Collector", pattern: "figure8", anchorX: 455, anchorY: 584, ampX: 88, ampY: 12, speed: 0.64, phase: 2.0, radius: 21, activeThreshold: 0.68, requiredIllumination: 1 },
       { id: "collector-east-basin", name: "East Basin Collector", pattern: "horizontal_glide", anchorX: 904, anchorY: 582, ampX: 82, ampY: 9, speed: 0.88, phase: 2.9, radius: 21, activeThreshold: 0.68, requiredIllumination: 1 },
     ],
@@ -1365,17 +1387,17 @@ const LEVELS = [
     collectorDecayRate: 0.1,
     safePressureRatio: 0.72,
     waterHazardSurge: 20,
-    startDayProgress: 0.08,
+    startDayProgress: 0.14,
     dayDuration: 52,
     pressureLimit: 85,
     minIllumination: 0.74,
     objectiveText: "Activate all 5 collectors while adapting mounts to moon-tide surges",
     mirrorNodes: [
       { id: "mirror-alpha", label: "Node A", name: "Alpha Central Mount", x: 640, y: 441, platformId: "central-arch-rock", mountHeight: 26, angle: -Math.PI * 0.34, engaged: true, minAngle: -Math.PI * 0.92, maxAngle: Math.PI * 0.92 },
-      { id: "mirror-beta", label: "Node B", name: "Beta East Mount", x: 868, y: 492, platformId: "east-terrace", mountHeight: 26, angle: Math.PI * 0.22, engaged: true, minAngle: -Math.PI * 0.92, maxAngle: Math.PI * 0.92 },
-      { id: "mirror-gamma", label: "Node C", name: "Gamma West Mount", x: 432, y: 513, platformId: "west-outcrop", mountHeight: 28, angle: -Math.PI * 0.42, engaged: true, minAngle: -Math.PI * 0.92, maxAngle: Math.PI * 0.92 },
-      { id: "mirror-delta", label: "Node D", name: "Delta East Rim", x: 1032, y: 380, platformId: "upper-right-shelf", mountHeight: 24, angle: Math.PI * 0.3, engaged: true, minAngle: -Math.PI * 0.92, maxAngle: Math.PI * 0.92 },
-      { id: "mirror-epsilon", label: "Node E", name: "Epsilon West Rim", x: 248, y: 406, platformId: "upper-left-shelf", mountHeight: 25, angle: -Math.PI * 0.28, engaged: true, minAngle: -Math.PI * 0.92, maxAngle: Math.PI * 0.92 },
+      { id: "mirror-beta", label: "Node B", name: "Beta East Mount", x: 844, y: 490, platformId: "east-terrace", mountHeight: 30, angle: Math.PI * 0.22, engaged: true, minAngle: -Math.PI * 0.92, maxAngle: Math.PI * 0.92 },
+      { id: "mirror-gamma", label: "Node C", name: "Gamma West Mount", x: 472, y: 514, platformId: "west-outcrop", mountHeight: 32, angle: -Math.PI * 0.42, engaged: true, minAngle: -Math.PI * 0.92, maxAngle: Math.PI * 0.92 },
+      { id: "mirror-delta", label: "Node D", name: "Delta East Rim", x: 988, y: 378, platformId: "upper-right-shelf", mountHeight: 28, angle: Math.PI * 0.3, engaged: true, minAngle: -Math.PI * 0.92, maxAngle: Math.PI * 0.92 },
+      { id: "mirror-epsilon", label: "Node E", name: "Epsilon West Rim", x: 248, y: 406, platformId: "upper-left-shelf", mountHeight: 28, angle: -Math.PI * 0.28, engaged: true, minAngle: -Math.PI * 0.92, maxAngle: Math.PI * 0.92 },
     ],
     nodeConnections: [
       { id: "conn-alpha-beta", fromId: "mirror-alpha", toId: "mirror-beta", enabled: true, lineOfSight: true, relayActive: false, relayBonusAwarded: false, distance: 0 },
@@ -1385,8 +1407,8 @@ const LEVELS = [
       { id: "conn-alpha-epsilon", fromId: "mirror-alpha", toId: "mirror-epsilon", enabled: true, lineOfSight: true, relayActive: false, relayBonusAwarded: false, distance: 0 },
     ],
     collectors: [
-      { id: "collector-west-rim", name: "West Rim Collector", pattern: "horizontal_glide", anchorX: 245, anchorY: 368, ampX: 68, ampY: 6, speed: 0.62, phase: 0.3, radius: 20, activeThreshold: 0.7, requiredIllumination: 1 },
-      { id: "collector-upper-east", name: "Upper East Collector", pattern: "orbit", anchorX: 1038, anchorY: 342, ampX: 52, ampY: 12, speed: 0.84, phase: 1.2, radius: 20, activeThreshold: 0.7, requiredIllumination: 1 },
+      { id: "collector-west-rim", name: "West Rim Collector", pattern: "horizontal_glide", anchorX: 245, anchorY: 336, ampX: 68, ampY: 6, speed: 0.62, phase: 0.3, radius: 20, activeThreshold: 0.7, requiredIllumination: 1 },
+      { id: "collector-upper-east", name: "Upper East Collector", pattern: "orbit", anchorX: 1038, anchorY: 306, ampX: 52, ampY: 12, speed: 0.84, phase: 1.2, radius: 20, activeThreshold: 0.7, requiredIllumination: 1 },
       { id: "collector-central-lagoon", name: "Central Lagoon Collector", pattern: "figure8", anchorX: 455, anchorY: 584, ampX: 92, ampY: 12, speed: 0.76, phase: 2.0, radius: 21, activeThreshold: 0.7, requiredIllumination: 1 },
       { id: "collector-east-basin", name: "East Basin Collector", pattern: "horizontal_glide", anchorX: 904, anchorY: 582, ampX: 86, ampY: 9, speed: 0.96, phase: 2.9, radius: 21, activeThreshold: 0.7, requiredIllumination: 1 },
       { id: "collector-cove-crest", name: "Cove Crest Collector", pattern: "orbit", anchorX: 640, anchorY: 356, ampX: 74, ampY: 8, speed: 0.7, phase: 0.8, radius: 19, activeThreshold: 0.7, requiredIllumination: 1 },
@@ -1405,26 +1427,26 @@ const LEVELS = [
     name: "Halcyon Solstice Finale",
     isTutorial: false,
     pressureEnabled: true,
-    pressureSensitivity: 1.75,
+    pressureSensitivity: 1.55,
     requireAllActive: true,
     minSustainedRatio: 0.55,
-    sunRefractionAmp: 0.14,
-    sunRefractionFreq: 2.1,
-    collectorDecayRate: 0.11,
-    safePressureRatio: 0.7,
+    sunRefractionAmp: 0.075,
+    sunRefractionFreq: 1.8,
+    collectorDecayRate: 0.095,
+    safePressureRatio: 0.72,
     waterHazardSurge: 22,
-    startDayProgress: 0.06,
-    dayDuration: 42,
+    startDayProgress: 0.14,
+    dayDuration: 46,
     pressureLimit: 80,
-    minIllumination: 0.76,
-    objectiveText: "Sustain all 5 collectors (76%+), avoid redline & survive solstice",
+    minIllumination: 0.72,
+    objectiveText: "Sustain all 5 collectors (72%+), avoid redline & survive solstice",
     mirrorNodes: [
       { id: "mirror-alpha", label: "Node A", name: "Alpha Crest Mount", x: 640, y: 441, platformId: "central-arch-rock", mountHeight: 28, angle: -Math.PI * 0.34, engaged: true, minAngle: -Math.PI * 0.92, maxAngle: Math.PI * 0.92 },
-      { id: "mirror-beta", label: "Node B", name: "Beta East Mount", x: 868, y: 492, platformId: "east-terrace", mountHeight: 26, angle: Math.PI * 0.22, engaged: true, minAngle: -Math.PI * 0.92, maxAngle: Math.PI * 0.92 },
-      { id: "mirror-gamma", label: "Node C", name: "Gamma West Mount", x: 432, y: 513, platformId: "west-outcrop", mountHeight: 28, angle: -Math.PI * 0.42, engaged: true, minAngle: -Math.PI * 0.92, maxAngle: Math.PI * 0.92 },
-      { id: "mirror-delta", label: "Node D", name: "Delta East Rim", x: 1032, y: 380, platformId: "upper-right-shelf", mountHeight: 24, angle: Math.PI * 0.3, engaged: true, minAngle: -Math.PI * 0.92, maxAngle: Math.PI * 0.92 },
-      { id: "mirror-epsilon", label: "Node E", name: "Epsilon West Rim", x: 248, y: 406, platformId: "upper-left-shelf", mountHeight: 25, angle: -Math.PI * 0.28, engaged: true, minAngle: -Math.PI * 0.92, maxAngle: Math.PI * 0.92 },
-      { id: "mirror-zeta", label: "Node F", name: "Zeta Headland Relay", x: 1204, y: 262, platformId: "right-headland-base", mountHeight: 26, angle: Math.PI * 0.36, engaged: true, minAngle: -Math.PI * 0.92, maxAngle: Math.PI * 0.92 },
+      { id: "mirror-beta", label: "Node B", name: "Beta East Mount", x: 844, y: 490, platformId: "east-terrace", mountHeight: 30, angle: Math.PI * 0.22, engaged: true, minAngle: -Math.PI * 0.92, maxAngle: Math.PI * 0.92 },
+      { id: "mirror-gamma", label: "Node C", name: "Gamma West Mount", x: 472, y: 514, platformId: "west-outcrop", mountHeight: 34, angle: -Math.PI * 0.42, engaged: true, minAngle: -Math.PI * 0.92, maxAngle: Math.PI * 0.92 },
+      { id: "mirror-delta", label: "Node D", name: "Delta East Rim", x: 988, y: 378, platformId: "upper-right-shelf", mountHeight: 28, angle: Math.PI * 0.3, engaged: true, minAngle: -Math.PI * 0.92, maxAngle: Math.PI * 0.92 },
+      { id: "mirror-epsilon", label: "Node E", name: "Epsilon West Rim", x: 308, y: 408, platformId: "upper-left-shelf", mountHeight: 30, angle: -Math.PI * 0.28, engaged: true, minAngle: -Math.PI * 0.92, maxAngle: Math.PI * 0.92 },
+      { id: "mirror-zeta", label: "Node F", name: "Zeta Headland Relay", x: 1182, y: 268, platformId: "right-headland-base", mountHeight: 28, angle: Math.PI * 0.36, engaged: true, minAngle: -Math.PI * 0.92, maxAngle: Math.PI * 0.92 },
     ],
     nodeConnections: [
       { id: "conn-alpha-beta", fromId: "mirror-alpha", toId: "mirror-beta", enabled: true, lineOfSight: true, relayActive: false, relayBonusAwarded: false, distance: 0 },
@@ -1435,11 +1457,11 @@ const LEVELS = [
       { id: "conn-alpha-zeta", fromId: "mirror-alpha", toId: "mirror-zeta", enabled: true, lineOfSight: true, relayActive: false, relayBonusAwarded: false, distance: 0 },
     ],
     collectors: [
-      { id: "collector-west-rim", name: "West Rim Collector", pattern: "horizontal_glide", anchorX: 245, anchorY: 368, ampX: 68, ampY: 7, speed: 0.68, phase: 0.2, radius: 20, activeThreshold: 0.72, requiredIllumination: 1 },
-      { id: "collector-upper-east", name: "Upper East Collector", pattern: "orbit", anchorX: 1038, anchorY: 342, ampX: 54, ampY: 13, speed: 0.92, phase: 1.1, radius: 20, activeThreshold: 0.72, requiredIllumination: 1 },
-      { id: "collector-central-lagoon", name: "Central Lagoon Collector", pattern: "figure8", anchorX: 455, anchorY: 584, ampX: 94, ampY: 13, speed: 0.84, phase: 1.9, radius: 21, activeThreshold: 0.72, requiredIllumination: 1 },
-      { id: "collector-east-basin", name: "East Basin Collector", pattern: "horizontal_glide", anchorX: 904, anchorY: 582, ampX: 88, ampY: 10, speed: 1.04, phase: 2.8, radius: 21, activeThreshold: 0.72, requiredIllumination: 1 },
-      { id: "collector-cove-crest", name: "Cove Crest Collector", pattern: "orbit", anchorX: 640, anchorY: 356, ampX: 78, ampY: 10, speed: 0.78, phase: 0.7, radius: 19, activeThreshold: 0.72, requiredIllumination: 1 },
+      { id: "collector-west-rim", name: "West Rim Collector", pattern: "horizontal_glide", anchorX: 245, anchorY: 336, ampX: 68, ampY: 7, speed: 0.68, phase: 0.2, radius: 20, activeThreshold: 0.7, requiredIllumination: 1 },
+      { id: "collector-upper-east", name: "Upper East Collector", pattern: "orbit", anchorX: 1038, anchorY: 306, ampX: 54, ampY: 13, speed: 0.92, phase: 1.1, radius: 20, activeThreshold: 0.7, requiredIllumination: 1 },
+      { id: "collector-central-lagoon", name: "Central Lagoon Collector", pattern: "figure8", anchorX: 455, anchorY: 584, ampX: 94, ampY: 13, speed: 0.84, phase: 1.9, radius: 21, activeThreshold: 0.7, requiredIllumination: 1 },
+      { id: "collector-east-basin", name: "East Basin Collector", pattern: "horizontal_glide", anchorX: 904, anchorY: 582, ampX: 88, ampY: 10, speed: 1.04, phase: 2.8, radius: 21, activeThreshold: 0.7, requiredIllumination: 1 },
+      { id: "collector-cove-crest", name: "Cove Crest Collector", pattern: "orbit", anchorX: 640, anchorY: 356, ampX: 78, ampY: 10, speed: 0.78, phase: 0.7, radius: 19, activeThreshold: 0.7, requiredIllumination: 1 },
     ],
     tideEddies: [
       { id: "eddy-west-causeway", routeName: "West Causeway", baseX: 435, baseY: 618, surgeX: 492, surgeY: 416, radius: 42, strength: 190, spinSpeed: -3.0, cycleDuration: 13, warningTime: 2.6, holdTime: 5.0, phase: 0.05 },
@@ -1531,6 +1553,9 @@ const LevelManager = {
     gameState.currentLevel = levelDef.id;
     gameState.currentLevelData = levelDef;
     gameState.levelSelectOpen = false;
+    if (gameState.lives <= 0 || gameState.mode === "game_over") {
+      gameState.lives = CONFIG.GAMEPLAY.INITIAL_LIVES;
+    }
 
     gameState.dayProgress = levelDef.startDayProgress;
     gameState.dayDuration = levelDef.dayDuration;
@@ -1716,6 +1741,9 @@ const LevelManager = {
     }));
 
     gameState.paused = false;
+    gameState.tutorialModalOpen = false;
+    gameState.failureReason = "";
+    gameState.transitionAlpha = 0.85;
     gameState.mode = "playing";
     this.saveSessionProgress();
     updateSunFromDayProgress();
@@ -1806,56 +1834,111 @@ function getHudMirrorPillRects() {
   }));
 }
 
+function getTitleScreenButtons() {
+  const cx = CONFIG.WIDTH / 2;
+  return [
+    {
+      id: "title_play",
+      label: gameState.unlockedLevels.length > 1 || gameState.completedLevels.length > 0 ? "Play / Continue [Enter]" : "Play Game [Enter]",
+      x: cx - 140,
+      y: 356,
+      width: 280,
+      height: 44,
+      primary: true,
+    },
+    { id: "levels", label: "Level Select [M]", x: cx - 140, y: 412, width: 134, height: 36 },
+    { id: "tutorial", label: "How to Play [H]", x: cx + 6, y: 412, width: 134, height: 36 },
+    {
+      id: "sound",
+      label: gameState.soundEnabled ? "Sound: ON [N]" : "Sound: OFF [N]",
+      x: cx - 140,
+      y: 458,
+      width: 280,
+      height: 34,
+      tone: gameState.soundEnabled ? "good" : "muted",
+    },
+  ];
+}
+
 function getPauseOverlayButtons() {
-  const w = 220;
-  const h = 38;
+  const w = 236;
+  const h = 34;
   const x = CONFIG.WIDTH / 2 - w / 2;
-  const startY = CONFIG.HEIGHT / 2 - 4;
-  const gap = 10;
+  const startY = CONFIG.HEIGHT / 2 - 44;
+  const gap = 8;
   return [
     { id: "resume", label: "Resume Game [P]", x, y: startY, width: w, height: h, primary: true },
     { id: "restart", label: "Restart Level [R]", x, y: startY + (h + gap), width: w, height: h },
     { id: "levels", label: "Level Select [M]", x, y: startY + 2 * (h + gap), width: w, height: h },
+    { id: "tutorial", label: "Tutorial & Controls [H]", x, y: startY + 3 * (h + gap), width: w, height: h },
     {
       id: "sound",
       label: gameState.soundEnabled ? "Sound: ON [N]" : "Sound: OFF [N]",
       x,
-      y: startY + 3 * (h + gap),
+      y: startY + 4 * (h + gap),
       width: w,
       height: h,
     },
+    { id: "title", label: "Title Screen", x, y: startY + 5 * (h + gap), width: w, height: h },
   ];
 }
 
 function getEndOverlayButtons() {
   const hasNext = gameState.mode === "level_complete" && gameState.currentLevelIndex + 1 < LEVELS.length;
-  const y = CONFIG.HEIGHT / 2 + 86;
-  const h = 34;
   if (gameState.mode === "level_complete") {
+    const y = hasNext ? CONFIG.HEIGHT / 2 + 86 : CONFIG.HEIGHT / 2 + 124;
+    const h = 34;
+    if (hasNext) {
+      return [
+        { id: "next", label: "Next Level [Enter]", x: CONFIG.WIDTH / 2 - 228, y, width: 164, height: h, primary: true },
+        { id: "replay", label: "Replay [R]", x: CONFIG.WIDTH / 2 - 54, y, width: 112, height: h },
+        { id: "levels", label: "Levels [M]", x: CONFIG.WIDTH / 2 + 68, y, width: 118, height: h },
+      ];
+    }
     return [
-      {
-        id: "next",
-        label: hasNext ? "Next Level [Enter]" : "Play Again [Enter]",
-        x: CONFIG.WIDTH / 2 - 228,
-        y,
-        width: 164,
-        height: h,
-        primary: true,
-      },
-      { id: "replay", label: "Replay [R]", x: CONFIG.WIDTH / 2 - 54, y, width: 112, height: h },
-      { id: "levels", label: "Levels [M]", x: CONFIG.WIDTH / 2 + 68, y, width: 118, height: h },
+      { id: "restart_game", label: "Play Again [Enter]", x: CONFIG.WIDTH / 2 - 246, y, width: 152, height: h, primary: true },
+      { id: "replay", label: "Replay Finale [R]", x: CONFIG.WIDTH / 2 - 84, y, width: 132, height: h },
+      { id: "levels", label: "Levels [M]", x: CONFIG.WIDTH / 2 + 58, y, width: h === 34 ? 92 : 92, height: h },
+      { id: "title", label: "Title", x: CONFIG.WIDTH / 2 + 160, y, width: 86, height: h },
     ];
   }
+  const y = CONFIG.HEIGHT / 2 + 86;
+  const h = 34;
   return [
-    { id: "restart_game", label: "Restart Run [R]", x: CONFIG.WIDTH / 2 - 148, y, width: 146, height: h, primary: true },
-    { id: "levels", label: "Levels [M]", x: CONFIG.WIDTH / 2 + 8, y, width: 126, height: h },
+    { id: "restart", label: "Retry Level [R]", x: CONFIG.WIDTH / 2 - 226, y, width: 146, height: h, primary: true },
+    { id: "restart_game", label: "New Run", x: CONFIG.WIDTH / 2 - 70, y, width: 100, height: h },
+    { id: "levels", label: "Levels [M]", x: CONFIG.WIDTH / 2 + 40, y, width: 96, height: h },
+    { id: "title", label: "Title", x: CONFIG.WIDTH / 2 + 146, y, width: 80, height: h },
   ];
 }
 
 function triggerHudAction(actionId) {
+  if (actionId === "title_play") {
+    gameState.tutorialModalOpen = false;
+    gameState.levelSelectOpen = false;
+    const savedIdx = LevelManager.loadSessionProgress();
+    LevelManager.loadLevel(savedIdx);
+    SoundEngine.playClick();
+    return true;
+  }
+  if (actionId === "tutorial") {
+    gameState.tutorialModalOpen = !gameState.tutorialModalOpen;
+    if (gameState.tutorialModalOpen) gameState.levelSelectOpen = false;
+    SoundEngine.playClick();
+    return true;
+  }
+  if (actionId === "title") {
+    gameState.paused = false;
+    gameState.levelSelectOpen = false;
+    gameState.tutorialModalOpen = false;
+    gameState.mode = "title";
+    SoundEngine.playClick();
+    return true;
+  }
   if (actionId === "pause" || actionId === "resume") {
     if (gameState.mode === "playing" || gameState.mode === "paused") {
       gameState.levelSelectOpen = false;
+      gameState.tutorialModalOpen = false;
       gameState.paused = !gameState.paused;
       gameState.mode = gameState.paused ? "paused" : "playing";
       SoundEngine.playClick();
@@ -1864,12 +1947,14 @@ function triggerHudAction(actionId) {
   }
   if (actionId === "restart" || actionId === "replay") {
     gameState.levelSelectOpen = false;
+    gameState.tutorialModalOpen = false;
     LevelManager.resetLevel();
     SoundEngine.playClick();
     return true;
   }
   if (actionId === "restart_game") {
     gameState.levelSelectOpen = false;
+    gameState.tutorialModalOpen = false;
     LevelManager.restartGame();
     SoundEngine.playClick();
     return true;
@@ -1886,6 +1971,7 @@ function triggerHudAction(actionId) {
     return true;
   }
   if (actionId === "levels") {
+    gameState.tutorialModalOpen = false;
     gameState.levelSelectOpen = !gameState.levelSelectOpen;
     SoundEngine.playClick();
     return true;
@@ -1898,14 +1984,40 @@ function handleHudPointerInput() {
   const px = Input.pointer.x;
   const py = Input.pointer.y;
 
-  // Always check top-right HUD control bar first
-  const topButtons = getHudControlButtons();
-  for (const btn of topButtons) {
-    if (Collision.pointInRect(px, py, btn)) {
-      triggerHudAction(btn.id);
-      Input.pointer.justPressed = false;
-      Input.pointer.isDown = false;
-      return true;
+  if (gameState.tutorialModalOpen) {
+    const closeBtn = { x: CONFIG.WIDTH / 2 - 90, y: 556, width: 180, height: 34 };
+    const cardRect = { x: CONFIG.WIDTH / 2 - 360, y: 112, width: 720, height: 496 };
+    if (Collision.pointInRect(px, py, closeBtn) || !Collision.pointInRect(px, py, cardRect)) {
+      gameState.tutorialModalOpen = false;
+      SoundEngine.playClick();
+    }
+    Input.pointer.justPressed = false;
+    Input.pointer.isDown = false;
+    return true;
+  }
+
+  if (gameState.mode === "title" && !gameState.levelSelectOpen) {
+    for (const btn of getTitleScreenButtons()) {
+      if (Collision.pointInRect(px, py, btn)) {
+        triggerHudAction(btn.id);
+        Input.pointer.justPressed = false;
+        Input.pointer.isDown = false;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  // Always check top-right HUD control bar during active/paused/end screens
+  if (gameState.mode !== "title") {
+    const topButtons = getHudControlButtons();
+    for (const btn of topButtons) {
+      if (Collision.pointInRect(px, py, btn)) {
+        triggerHudAction(btn.id);
+        Input.pointer.justPressed = false;
+        Input.pointer.isDown = false;
+        return true;
+      }
     }
   }
 
@@ -1957,11 +2069,29 @@ function handleHudPointerInput() {
 }
 
 function update(dt) {
+  if (gameState.transitionAlpha > 0) {
+    gameState.transitionAlpha = Math.max(0, gameState.transitionAlpha - dt * 2.6);
+  }
+
   if (wasKeyPressed("KeyN")) {
     SoundEngine.toggle();
   }
 
+  if (wasKeyPressed("KeyH")) {
+    triggerHudAction("tutorial");
+    return;
+  }
+
   if (handleHudPointerInput()) {
+    updateEffects(dt);
+    return;
+  }
+
+  if (gameState.tutorialModalOpen) {
+    if (wasKeyPressed("Escape") || wasKeyPressed("Enter") || wasKeyPressed("Space")) {
+      gameState.tutorialModalOpen = false;
+      SoundEngine.playClick();
+    }
     updateEffects(dt);
     return;
   }
@@ -1975,6 +2105,22 @@ function update(dt) {
   if (gameState.levelSelectOpen) {
     handleLevelSelectInput();
     updateEffects(dt);
+    return;
+  }
+
+  if (gameState.mode === "title") {
+    gameState.elapsedTime += dt;
+    for (const cloud of gameState.environment.clouds) {
+      cloud.x += cloud.speed * dt;
+      if (cloud.x > CONFIG.WIDTH + 140) cloud.x = -140;
+    }
+    for (const mote of gameState.environment.ambientMotes) {
+      mote.x += mote.speedX * dt;
+      if (mote.x > CONFIG.WIDTH + 20) mote.x = -20;
+    }
+    if (wasKeyPressed("Enter") || wasKeyPressed("Space")) {
+      triggerHudAction("title_play");
+    }
     return;
   }
 
@@ -1996,7 +2142,12 @@ function update(dt) {
   }
 
   if (gameState.mode === "game_over") {
-    if (wasKeyPressed("KeyR") || wasKeyPressed("Enter") || wasKeyPressed("Space")) {
+    if (wasKeyPressed("KeyR")) {
+      LevelManager.resetLevel();
+      SoundEngine.playClick();
+      return;
+    }
+    if (wasKeyPressed("Enter") || wasKeyPressed("Space")) {
       LevelManager.restartGame();
       SoundEngine.playClick();
       return;
@@ -3395,6 +3546,7 @@ function handleLifeLost(reason) {
   }
 
   if (gameState.lives <= 0) {
+    gameState.failureReason = reason;
     gameState.mode = "game_over";
     setStatusBanner(`${reason} — Out of Lives`, "warn", 4.0);
   } else {
@@ -4052,16 +4204,30 @@ function render(ctx) {
   renderSolarBeams(ctx);
   renderWorld(ctx);
   renderAtmosphericMotes(ctx);
-  renderHud(ctx);
 
-  if (gameState.levelSelectOpen) {
+  if (gameState.mode !== "title") {
+    renderHud(ctx);
+  }
+
+  if (gameState.tutorialModalOpen) {
+    renderTutorialModalOverlay(ctx);
+  } else if (gameState.levelSelectOpen) {
     renderLevelSelectOverlay(ctx);
+  } else if (gameState.mode === "title") {
+    renderTitleOverlay(ctx);
   } else if (gameState.paused) {
     renderPauseOverlay(ctx);
   } else if (gameState.mode === "level_complete") {
     renderLevelCompleteOverlay(ctx);
   } else if (gameState.mode === "game_over") {
     renderGameOverOverlay(ctx);
+  }
+
+  if (gameState.transitionAlpha > 0.01) {
+    ctx.save();
+    ctx.fillStyle = `rgba(7, 13, 22, ${gameState.transitionAlpha.toFixed(3)})`;
+    ctx.fillRect(0, 0, CONFIG.WIDTH, CONFIG.HEIGHT);
+    ctx.restore();
   }
 }
 
@@ -4256,10 +4422,13 @@ function renderTidepoolBasins(ctx) {
     drawRoundedBasinPath(ctx, pool.x, pool.waterY, pool.width, pool.depth, 14);
     ctx.clip();
 
-    const waterGrad = ctx.createLinearGradient(0, pool.waterY, 0, pool.waterY + pool.depth);
-    waterGrad.addColorStop(0, CONFIG.COLORS.waterShallow);
-    waterGrad.addColorStop(1, CONFIG.COLORS.waterDeep);
-    ctx.fillStyle = waterGrad;
+    if (!pool._cachedWaterGrad) {
+      const waterGrad = ctx.createLinearGradient(0, pool.waterY, 0, pool.waterY + pool.depth);
+      waterGrad.addColorStop(0, CONFIG.COLORS.waterShallow);
+      waterGrad.addColorStop(1, CONFIG.COLORS.waterDeep);
+      pool._cachedWaterGrad = waterGrad;
+    }
+    ctx.fillStyle = pool._cachedWaterGrad;
     ctx.fillRect(pool.x, pool.waterY, pool.width, pool.depth);
 
     // Animated dual-layer underwater caustic ribbons
@@ -4411,12 +4580,15 @@ function renderRockyPlatforms(ctx) {
     ctx.save();
     tracePolygon(ctx, platform.points);
 
-    // Rock body gradient (sunlit top -> cool shaded base)
-    const rockGrad = ctx.createLinearGradient(0, platform.y, 0, platform.y + platform.height);
-    rockGrad.addColorStop(0, CONFIG.COLORS.rockLight);
-    rockGrad.addColorStop(0.35, CONFIG.COLORS.rockMid);
-    rockGrad.addColorStop(1, CONFIG.COLORS.rockDark);
-    ctx.fillStyle = rockGrad;
+    // Cached rock body gradient (sunlit top -> cool shaded base)
+    if (!platform._cachedRockGrad) {
+      const rockGrad = ctx.createLinearGradient(0, platform.y, 0, platform.y + platform.height);
+      rockGrad.addColorStop(0, CONFIG.COLORS.rockLight);
+      rockGrad.addColorStop(0.35, CONFIG.COLORS.rockMid);
+      rockGrad.addColorStop(1, CONFIG.COLORS.rockDark);
+      platform._cachedRockGrad = rockGrad;
+    }
+    ctx.fillStyle = platform._cachedRockGrad;
     ctx.fill();
 
     // Crisp rim & sunlit upper crest
@@ -6418,17 +6590,182 @@ function renderTutorialCoachCard(ctx) {
   ctx.restore();
 }
 
+function renderTitleOverlay(ctx) {
+  ctx.save();
+  const backdrop = ctx.createRadialGradient(
+    CONFIG.WIDTH / 2,
+    CONFIG.HEIGHT * 0.42,
+    110,
+    CONFIG.WIDTH / 2,
+    CONFIG.HEIGHT * 0.5,
+    680
+  );
+  backdrop.addColorStop(0, "rgba(10, 22, 34, 0.52)");
+  backdrop.addColorStop(1, "rgba(5, 10, 18, 0.84)");
+  ctx.fillStyle = backdrop;
+  ctx.fillRect(0, 0, CONFIG.WIDTH, CONFIG.HEIGHT);
+
+  const cardW = 540;
+  const cardH = 382;
+  const cardX = CONFIG.WIDTH / 2 - cardW / 2;
+  const cardY = 148;
+
+  ctx.fillStyle = "rgba(10, 22, 34, 0.88)";
+  ctx.beginPath();
+  ctx.roundRect(cardX, cardY, cardW, cardH, 16);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(246, 185, 77, 0.55)";
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  // Solar crest emblem
+  const pulse = Math.sin(gameState.elapsedTime * 2.5) * 2.2;
+  ctx.fillStyle = "rgba(255, 224, 138, 0.16)";
+  ctx.beginPath();
+  ctx.arc(CONFIG.WIDTH / 2, cardY + 52, 24 + pulse, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "#ffe08a";
+  ctx.beginPath();
+  ctx.arc(CONFIG.WIDTH / 2, cardY + 52, 11, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#f4f7fb";
+  ctx.font = "800 34px 'Segoe UI', system-ui, sans-serif";
+  ctx.fillText("HALCYON HELIOSTAT", CONFIG.WIDTH / 2, cardY + 104);
+
+  ctx.fillStyle = "#72f5d4";
+  ctx.font = "600 13px 'Consolas', 'Courier New', monospace";
+  ctx.fillText("SHELTERED COVE SOLAR OBSERVATORY", CONFIG.WIDTH / 2, cardY + 132);
+
+  ctx.fillStyle = CONFIG.COLORS.textMuted;
+  ctx.font = "13px 'Segoe UI', system-ui, sans-serif";
+  ctx.fillText(
+    `5 Tidepool Levels  •  Unlocked: ${gameState.unlockedLevels.length}/${LEVELS.length}  •  Completed: ${gameState.completedLevels.length}/${LEVELS.length}  •  Best: ${gameState.bestScore}`,
+    CONFIG.WIDTH / 2,
+    cardY + 168
+  );
+
+  for (const btn of getTitleScreenButtons()) {
+    const hovered = Collision.pointInRect(Input.pointer.x, Input.pointer.y, btn);
+    renderHudButton(ctx, btn, hovered, Boolean(btn.primary));
+  }
+
+  ctx.fillStyle = "rgba(197, 214, 230, 0.78)";
+  ctx.font = "11.5px 'Consolas', 'Courier New', monospace";
+  ctx.fillText(
+    "Press [Enter] Play  •  [M] Level Select  •  [H] Tutorial Guide  •  [N] Sound",
+    CONFIG.WIDTH / 2,
+    cardY + cardH - 18
+  );
+  ctx.restore();
+}
+
+function renderTutorialModalOverlay(ctx) {
+  ctx.save();
+  ctx.fillStyle = "rgba(6, 12, 20, 0.84)";
+  ctx.fillRect(0, 0, CONFIG.WIDTH, CONFIG.HEIGHT);
+
+  const cardW = 720;
+  const cardH = 496;
+  const cardX = CONFIG.WIDTH / 2 - cardW / 2;
+  const cardY = 112;
+
+  ctx.fillStyle = "rgba(12, 26, 38, 0.96)";
+  ctx.beginPath();
+  ctx.roundRect(cardX, cardY, cardW, cardH, 14);
+  ctx.fill();
+  ctx.strokeStyle = "rgba(114, 245, 212, 0.55)";
+  ctx.lineWidth = 1.6;
+  ctx.stroke();
+
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillStyle = "#72f5d4";
+  ctx.font = "700 24px 'Segoe UI', system-ui, sans-serif";
+  ctx.fillText("OBSERVATORY GUIDE & CONTROLS", CONFIG.WIDTH / 2, cardY + 34);
+
+  const leftX = cardX + 32;
+  const rightX = cardX + 378;
+  ctx.textAlign = "left";
+
+  ctx.fillStyle = CONFIG.COLORS.accent;
+  ctx.font = "700 13px 'Consolas', 'Courier New', monospace";
+  ctx.fillText("CONTROLS", leftX, cardY + 76);
+
+  const controlRows = [
+    ["WASD / Arrows", "Move across dry rock ledges"],
+    ["Click / 1-6 / Tab", "Select mirror node"],
+    ["Q / E (+Shift)", "Rotate mirror angle (fine)"],
+    ["Drag / G Key", "Reposition mirror on dry rock"],
+    ["Z / X", "Adjust mirror mount height"],
+    ["Space / F", "Toggle nearby mirror on/off"],
+    ["C Key", "Toggle mirror relay connections"],
+    ["V Key", "Vent system pressure (dry rock)"],
+    ["P / R / N / M", "Pause / Restart / Sound / Levels"],
+  ];
+
+  ctx.font = "12px 'Consolas', 'Courier New', monospace";
+  controlRows.forEach(([key, desc], idx) => {
+    const ry = cardY + 106 + idx * 32;
+    ctx.fillStyle = "#ffe69c";
+    ctx.fillText(key, leftX, ry);
+    ctx.fillStyle = CONFIG.COLORS.textPrimary;
+    ctx.font = "12px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText(desc, leftX + 132, ry);
+    ctx.font = "12px 'Consolas', 'Courier New', monospace";
+  });
+
+  ctx.fillStyle = CONFIG.COLORS.accent;
+  ctx.font = "700 13px 'Consolas', 'Courier New', monospace";
+  ctx.fillText("HOW TO COMPLETE LEVELS", rightX, cardY + 76);
+
+  const guideLines = [
+    "1. Track the Moving Sun",
+    "   Sunlight direction shifts continuously from dawn",
+    "   to dusk. Keep engaged mirrors angled to reflect",
+    "   beams onto moving solar collectors.",
+    "",
+    "2. Illuminate Collectors Before Dusk",
+    "   Hold target illumination % and keep required",
+    "   collectors active until the daylight cycle ends.",
+    "",
+    "3. Manage the Central Pressure Gauge",
+    "   Avoid misaligned mounts, saturated collector",
+    "   overloads, and surging eddies. Stand on dry rock",
+    "   and press [V] or un-engage surplus nodes to vent.",
+    "",
+    "4. Navigate Receding Moon-Tide Eddies",
+    "   Watch amber surge warnings before causeways",
+    "   flood, and relocate disturbed mirror mounts.",
+  ];
+
+  ctx.font = "12px 'Segoe UI', system-ui, sans-serif";
+  guideLines.forEach((line, idx) => {
+    const isHeading = /^[1-4]\./.test(line);
+    ctx.fillStyle = isHeading ? "#72f5d4" : "#c8d9e8";
+    ctx.font = isHeading ? "700 12.5px 'Segoe UI', system-ui, sans-serif" : "12px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText(line, rightX, cardY + 106 + idx * 19.5);
+  });
+
+  const closeBtn = { id: "close_tutorial", label: "Back [Esc / H]", x: CONFIG.WIDTH / 2 - 90, y: 556, width: 180, height: 34, primary: true };
+  const hovered = Collision.pointInRect(Input.pointer.x, Input.pointer.y, closeBtn);
+  renderHudButton(ctx, closeBtn, hovered, true);
+  ctx.restore();
+}
+
 function renderPauseOverlay(ctx) {
   ctx.save();
   ctx.fillStyle = "rgba(7, 11, 18, 0.72)";
   ctx.fillRect(0, 0, CONFIG.WIDTH, CONFIG.HEIGHT);
 
-  const boxW = 320;
-  const boxH = 278;
+  const boxW = 328;
+  const boxH = 344;
   const boxX = CONFIG.WIDTH / 2 - boxW / 2;
-  const boxY = CONFIG.HEIGHT / 2 - 104;
+  const boxY = CONFIG.HEIGHT / 2 - 134;
 
-  ctx.fillStyle = "rgba(12, 24, 34, 0.92)";
+  ctx.fillStyle = "rgba(12, 24, 34, 0.94)";
   ctx.beginPath();
   ctx.roundRect(boxX, boxY, boxW, boxH, 14);
   ctx.fill();
@@ -6437,17 +6774,17 @@ function renderPauseOverlay(ctx) {
   ctx.stroke();
 
   ctx.fillStyle = CONFIG.COLORS.accent;
-  ctx.font = "700 28px 'Segoe UI', system-ui, sans-serif";
+  ctx.font = "700 26px 'Segoe UI', system-ui, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText("PAUSED", CONFIG.WIDTH / 2, boxY + 34);
+  ctx.fillText("PAUSED", CONFIG.WIDTH / 2, boxY + 32);
 
   ctx.fillStyle = CONFIG.COLORS.textMuted;
   ctx.font = "12px 'Segoe UI', system-ui, sans-serif";
   ctx.fillText(
     `Level ${gameState.currentLevel}/${LEVELS.length} • ${gameState.currentLevelData?.name || ""}`,
     CONFIG.WIDTH / 2,
-    boxY + 64
+    boxY + 60
   );
 
   for (const btn of getPauseOverlayButtons()) {
@@ -6546,43 +6883,96 @@ function renderLevelSelectOverlay(ctx) {
 
 function renderLevelCompleteOverlay(ctx) {
   ctx.save();
-  ctx.fillStyle = "rgba(7, 14, 22, 0.72)";
+  ctx.fillStyle = "rgba(7, 14, 22, 0.78)";
   ctx.fillRect(0, 0, CONFIG.WIDTH, CONFIG.HEIGHT);
 
   const hasNext = gameState.currentLevelIndex + 1 < LEVELS.length;
   const nextLevelNum = gameState.currentLevel + 1;
 
-  ctx.fillStyle = "#72f5d4";
-  ctx.font = "700 34px 'Segoe UI', system-ui, sans-serif";
-  ctx.textAlign = "center";
-  ctx.textBaseline = "middle";
-  ctx.fillText(`LEVEL ${gameState.currentLevel} COMPLETE`, CONFIG.WIDTH / 2, CONFIG.HEIGHT / 2 - 48);
+  if (!hasNext) {
+    // Final Grand Completion Screen (All 5 Levels Mastered)
+    const boxW = 540;
+    const boxH = 316;
+    const boxX = CONFIG.WIDTH / 2 - boxW / 2;
+    const boxY = CONFIG.HEIGHT / 2 - 144;
 
-  ctx.fillStyle = "#ffe69c";
-  ctx.font = "600 18px 'Segoe UI', system-ui, sans-serif";
-  ctx.fillText(
-    hasNext ? `Level ${nextLevelNum} Unlocked: ${LEVELS[gameState.currentLevelIndex + 1].name}` : "All 5 Cove Levels Mastered!",
-    CONFIG.WIDTH / 2,
-    CONFIG.HEIGHT / 2 - 10
-  );
+    ctx.fillStyle = "rgba(10, 26, 36, 0.94)";
+    ctx.beginPath();
+    ctx.roundRect(boxX, boxY, boxW, boxH, 16);
+    ctx.fill();
+    ctx.strokeStyle = "#ffe08a";
+    ctx.lineWidth = 2;
+    ctx.stroke();
 
-  ctx.fillStyle = CONFIG.COLORS.textPrimary;
-  ctx.font = "15px 'Segoe UI', system-ui, sans-serif";
-  ctx.fillText(
-    `Score: ${gameState.score}  •  Session Best: ${gameState.bestScore}  •  Unlocked: ${gameState.unlockedLevels.join(", ")}`,
-    CONFIG.WIDTH / 2,
-    CONFIG.HEIGHT / 2 + 24
-  );
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillStyle = "#ffe08a";
+    ctx.font = "800 30px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText("SOLSTICE OBSERVATORY MASTERED!", CONFIG.WIDTH / 2, boxY + 46);
 
-  ctx.fillStyle = CONFIG.COLORS.textMuted;
-  ctx.font = "13px 'Segoe UI', system-ui, sans-serif";
-  ctx.fillText(
-    hasNext
-      ? "Choose an action below or press Enter / R / M"
-      : "Choose an action below or press Enter / R / M",
-    CONFIG.WIDTH / 2,
-    CONFIG.HEIGHT / 2 + 56
-  );
+    ctx.fillStyle = "#72f5d4";
+    ctx.font = "600 15px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText("All Five Tidepool Heliostat Stages Completed", CONFIG.WIDTH / 2, boxY + 80);
+
+    // Level 1-5 completion badges
+    for (let i = 0; i < LEVELS.length; i++) {
+      const bx = CONFIG.WIDTH / 2 - 110 + i * 55;
+      const by = boxY + 122;
+      const cleared = gameState.completedLevels.includes(LEVELS[i].id);
+      ctx.fillStyle = cleared ? "rgba(114, 245, 212, 0.24)" : "rgba(40, 56, 72, 0.6)";
+      ctx.beginPath();
+      ctx.arc(bx, by, 17, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = cleared ? "#72f5d4" : "#6c8296";
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.fillStyle = cleared ? "#9ffbe4" : "#9db1c4";
+      ctx.font = "700 12px 'Consolas', 'Courier New', monospace";
+      ctx.fillText(`L${i + 1}`, bx, by + 0.5);
+    }
+
+    ctx.fillStyle = CONFIG.COLORS.textPrimary;
+    ctx.font = "600 16px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText(
+      `Final Score: ${gameState.score}  •  Session Best: ${gameState.bestScore}`,
+      CONFIG.WIDTH / 2,
+      boxY + 168
+    );
+
+    ctx.fillStyle = CONFIG.COLORS.textMuted;
+    ctx.font = "13px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText(
+      `Stability: ${Math.round((gameState.levelObjectives.sustainedRatio ?? 1) * 100)}%  •  Remaining Lives: ${gameState.lives}/${CONFIG.GAMEPLAY.INITIAL_LIVES}`,
+      CONFIG.WIDTH / 2,
+      boxY + 196
+    );
+  } else {
+    ctx.fillStyle = "#72f5d4";
+    ctx.font = "700 34px 'Segoe UI', system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(`LEVEL ${gameState.currentLevel} COMPLETE`, CONFIG.WIDTH / 2, CONFIG.HEIGHT / 2 - 48);
+
+    ctx.fillStyle = "#ffe69c";
+    ctx.font = "600 18px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText(
+      `Level ${nextLevelNum} Unlocked: ${LEVELS[gameState.currentLevelIndex + 1].name}`,
+      CONFIG.WIDTH / 2,
+      CONFIG.HEIGHT / 2 - 10
+    );
+
+    ctx.fillStyle = CONFIG.COLORS.textPrimary;
+    ctx.font = "15px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText(
+      `Score: ${gameState.score}  •  Session Best: ${gameState.bestScore}  •  Stability: ${Math.round((gameState.levelObjectives.sustainedRatio ?? 1) * 100)}%`,
+      CONFIG.WIDTH / 2,
+      CONFIG.HEIGHT / 2 + 24
+    );
+
+    ctx.fillStyle = CONFIG.COLORS.textMuted;
+    ctx.font = "13px 'Segoe UI', system-ui, sans-serif";
+    ctx.fillText("Choose an action below or press Enter / R / M", CONFIG.WIDTH / 2, CONFIG.HEIGHT / 2 + 56);
+  }
 
   for (const btn of getEndOverlayButtons()) {
     const hovered = Collision.pointInRect(Input.pointer.x, Input.pointer.y, btn);
@@ -6594,26 +6984,34 @@ function renderLevelCompleteOverlay(ctx) {
 
 function renderGameOverOverlay(ctx) {
   ctx.save();
-  ctx.fillStyle = "rgba(12, 8, 14, 0.78)";
+  ctx.fillStyle = "rgba(12, 8, 14, 0.8)";
   ctx.fillRect(0, 0, CONFIG.WIDTH, CONFIG.HEIGHT);
 
   ctx.fillStyle = "#ff7d7d";
   ctx.font = "700 34px 'Segoe UI', system-ui, sans-serif";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText("OBSERVATORY OVERLOAD", CONFIG.WIDTH / 2, CONFIG.HEIGHT / 2 - 24);
+  ctx.fillText("OBSERVATORY OVERLOAD", CONFIG.WIDTH / 2, CONFIG.HEIGHT / 2 - 42);
+
+  ctx.fillStyle = "#ffd1a6";
+  ctx.font = "600 15px 'Segoe UI', system-ui, sans-serif";
+  ctx.fillText(
+    gameState.failureReason || `Level ${gameState.currentLevel} Interrupted`,
+    CONFIG.WIDTH / 2,
+    CONFIG.HEIGHT / 2 - 8
+  );
 
   ctx.fillStyle = CONFIG.COLORS.textPrimary;
-  ctx.font = "16px 'Segoe UI', system-ui, sans-serif";
+  ctx.font = "15px 'Segoe UI', system-ui, sans-serif";
   ctx.fillText(
-    `Final Score: ${gameState.score}  •  Session Best: ${gameState.bestScore}`,
+    `Score: ${gameState.score}  •  Session Best: ${gameState.bestScore}  •  Level ${gameState.currentLevel}/${LEVELS.length}`,
     CONFIG.WIDTH / 2,
-    CONFIG.HEIGHT / 2 + 12
+    CONFIG.HEIGHT / 2 + 24
   );
 
   ctx.fillStyle = CONFIG.COLORS.textMuted;
   ctx.font = "13px 'Segoe UI', system-ui, sans-serif";
-  ctx.fillText("Press R / Enter to Restart or click a control below", CONFIG.WIDTH / 2, CONFIG.HEIGHT / 2 + 48);
+  ctx.fillText("Press [R] Retry Level, [Enter] New Run, or choose below", CONFIG.WIDTH / 2, CONFIG.HEIGHT / 2 + 56);
 
   for (const btn of getEndOverlayButtons()) {
     const hovered = Collision.pointInRect(Input.pointer.x, Input.pointer.y, btn);
@@ -6678,6 +7076,8 @@ function initGame() {
   initInput();
   const startIndex = LevelManager.loadSessionProgress();
   LevelManager.loadLevel(startIndex);
+  gameState.transitionAlpha = 0.6;
+  gameState.mode = "title";
   startGameLoop();
 }
 
