@@ -1127,9 +1127,121 @@ const LEVELS = [
       },
     ],
     tideEddies: [
-      { id: "eddy-west-rim", baseX: 238, baseY: 409, radius: 30, strength: 105, spinSpeed: 2.2, driftAmp: 24, driftSpeed: 0.75, phase: 0.2 },
-      { id: "eddy-central-lagoon", baseX: 435, baseY: 632, radius: 48, strength: 130, spinSpeed: -1.9, driftAmp: 60, driftSpeed: 0.62, phase: 1.5 },
-      { id: "eddy-east-basin", baseX: 905, baseY: 634, radius: 48, strength: 130, spinSpeed: 2.0, driftAmp: 58, driftSpeed: 0.68, phase: 2.6 },
+      {
+        id: "eddy-west-causeway",
+        routeName: "West Causeway",
+        baseX: 435,
+        baseY: 618,
+        surgeX: 502,
+        surgeY: 408,
+        radius: 38,
+        strength: 165,
+        spinSpeed: -2.4,
+        cycleDuration: 18,
+        warningTime: 3.2,
+        holdTime: 6.2,
+        phase: 0.1,
+      },
+      {
+        id: "eddy-east-approach",
+        routeName: "East Terrace Route",
+        baseX: 895,
+        baseY: 618,
+        surgeX: 774,
+        surgeY: 424,
+        radius: 38,
+        strength: 165,
+        spinSpeed: 2.5,
+        cycleDuration: 18,
+        warningTime: 3.2,
+        holdTime: 6.2,
+        phase: 0.55,
+      },
+      {
+        id: "eddy-west-rim",
+        routeName: "West Rim Ledge",
+        baseX: 238,
+        baseY: 409,
+        surgeX: 356,
+        surgeY: 374,
+        radius: 32,
+        strength: 140,
+        spinSpeed: 2.2,
+        cycleDuration: 16,
+        warningTime: 3.0,
+        holdTime: 5.0,
+        phase: 0.32,
+      },
+    ],
+  }),
+  createShelteredCoveLevel({
+    id: 3,
+    name: "Moon-Tide Vortex",
+    isTutorial: false,
+    pressureEnabled: true,
+    collectorDecayRate: 0.09,
+    safePressureRatio: 0.72,
+    startDayProgress: 0.08,
+    dayDuration: 72,
+    pressureLimit: 100,
+    minIllumination: 0.7,
+    objectiveText: "Adapt mirror positions as moon-tide eddies surge across routes",
+    mirrorNodes: [
+      {
+        id: "mirror-alpha",
+        label: "Node A",
+        name: "Alpha Sun Mount",
+        x: 640,
+        y: 441,
+        platformId: "central-arch-rock",
+        mountHeight: 26,
+        angle: -Math.PI * 0.34,
+        engaged: true,
+        minAngle: -Math.PI * 0.92,
+        maxAngle: Math.PI * 0.92,
+      },
+      {
+        id: "mirror-beta",
+        label: "Node B",
+        name: "Beta East Mount",
+        x: 868,
+        y: 492,
+        platformId: "east-terrace",
+        mountHeight: 26,
+        angle: Math.PI * 0.22,
+        engaged: true,
+        minAngle: -Math.PI * 0.92,
+        maxAngle: Math.PI * 0.92,
+      },
+      {
+        id: "mirror-gamma",
+        label: "Node C",
+        name: "Gamma West Mount",
+        x: 432,
+        y: 513,
+        platformId: "west-outcrop",
+        mountHeight: 28,
+        angle: -Math.PI * 0.42,
+        engaged: true,
+        minAngle: -Math.PI * 0.92,
+        maxAngle: Math.PI * 0.92,
+      },
+    ],
+    nodeConnections: [
+      { id: "conn-alpha-beta", fromId: "mirror-alpha", toId: "mirror-beta", enabled: true, lineOfSight: true, relayActive: false, relayBonusAwarded: false, distance: 0 },
+      { id: "conn-alpha-gamma", fromId: "mirror-alpha", toId: "mirror-gamma", enabled: true, lineOfSight: true, relayActive: false, relayBonusAwarded: false, distance: 0 },
+      { id: "conn-gamma-beta", fromId: "mirror-gamma", toId: "mirror-beta", enabled: true, lineOfSight: true, relayActive: false, relayBonusAwarded: false, distance: 0 },
+    ],
+    collectors: [
+      { id: "collector-west-rim", name: "West Rim Collector", pattern: "horizontal_glide", anchorX: 245, anchorY: 368, ampX: 68, ampY: 6, speed: 0.56, phase: 0.3, radius: 20, activeThreshold: 0.68, requiredIllumination: 1 },
+      { id: "collector-upper-east", name: "Upper East Collector", pattern: "orbit", anchorX: 1038, anchorY: 342, ampX: 52, ampY: 12, speed: 0.82, phase: 1.2, radius: 20, activeThreshold: 0.68, requiredIllumination: 1 },
+      { id: "collector-central-lagoon", name: "Central Lagoon Collector", pattern: "figure8", anchorX: 455, anchorY: 584, ampX: 92, ampY: 12, speed: 0.72, phase: 2.0, radius: 21, activeThreshold: 0.68, requiredIllumination: 1 },
+      { id: "collector-east-basin", name: "East Basin Collector", pattern: "horizontal_glide", anchorX: 904, anchorY: 582, ampX: 86, ampY: 9, speed: 0.96, phase: 2.9, radius: 21, activeThreshold: 0.68, requiredIllumination: 1 },
+    ],
+    tideEddies: [
+      { id: "eddy-west-causeway", routeName: "West Causeway", baseX: 435, baseY: 618, surgeX: 502, surgeY: 408, radius: 42, strength: 185, spinSpeed: -2.8, cycleDuration: 15, warningTime: 3.0, holdTime: 5.8, phase: 0.05 },
+      { id: "eddy-east-approach", routeName: "East Terrace Route", baseX: 895, baseY: 618, surgeX: 774, surgeY: 424, radius: 42, strength: 185, spinSpeed: 2.9, cycleDuration: 15, warningTime: 3.0, holdTime: 5.8, phase: 0.45 },
+      { id: "eddy-central-saddle", routeName: "Upper Arch Pass", baseX: 640, baseY: 604, surgeX: 640, surgeY: 374, radius: 36, strength: 175, spinSpeed: -2.6, cycleDuration: 16, warningTime: 3.2, holdTime: 5.2, phase: 0.75 },
     ],
   }),
 ];
@@ -1245,13 +1357,28 @@ const LevelManager = {
       pulsePhase: Math.random() * Math.PI * 2,
     }));
 
-    gameState.tideEddies = levelDef.tideEddies.map((eddy) => ({
-      ...eddy,
-      x: eddy.baseX,
-      y: eddy.baseY,
-      angle: eddy.phase,
-      turbulent: false,
-    }));
+    gameState.tideEddies = levelDef.tideEddies.map((eddy) => {
+      const activeR = eddy.radius || 34;
+      return {
+        ...eddy,
+        x: eddy.baseX,
+        y: eddy.baseY,
+        surgeX: eddy.surgeX ?? eddy.baseX,
+        surgeY: eddy.surgeY ?? eddy.baseY,
+        activeRadius: activeR * 0.55,
+        angle: eddy.phase || 0,
+        state: "ebbing", // "ebbing" | "warning" | "surging" | "blocking" | "receding"
+        warningCountdown: 0,
+        warnedThisCycle: false,
+        turbulent: false,
+        bounds: {
+          x: eddy.baseX - activeR,
+          y: eddy.baseY - activeR,
+          width: activeR * 2,
+          height: activeR * 2,
+        },
+      };
+    });
 
     gameState.environmentalSprites = (levelDef.environmentalSprites || []).map((sprite) => ({
       ...sprite,
@@ -1685,6 +1812,17 @@ function findValidMountPlacement(targetX, targetY, ignoreMirrorId, maxSnapDist =
     )
   ) {
     return { ...best, valid: false, reason: "Clear player before placing mount" };
+  }
+
+  for (const eddy of gameState.tideEddies) {
+    const surgeZone = { x: eddy.surgeX, y: eddy.surgeY, radius: eddy.radius + 10 };
+    const currentZone = { x: eddy.x, y: eddy.y, radius: eddy.activeRadius + 10 };
+    if (
+      (eddy.state !== "ebbing" && Collision.circlesOverlap({ x: best.x, y: best.y, radius: 14 }, surgeZone)) ||
+      Collision.circlesOverlap({ x: best.x, y: best.y, radius: 14 }, currentZone)
+    ) {
+      return { ...best, valid: false, reason: "Moon-tide eddy blocks this ledge" };
+    }
   }
 
   return best;
@@ -2227,28 +2365,66 @@ function updateTideEddies(dt) {
 
   for (const eddy of gameState.tideEddies) {
     eddy.angle += eddy.spinSpeed * dt;
-    eddy.x = eddy.baseX + Math.sin(gameState.elapsedTime * eddy.driftSpeed + eddy.phase) * eddy.driftAmp;
     eddy.turbulent = false;
 
-    if (!player) continue;
-    const dx = player.x - eddy.x;
-    const dy = player.y - eddy.y;
-    const dist = Math.hypot(dx, dy);
-    const reach = eddy.radius + player.radius;
+    const cycleDuration = eddy.cycleDuration || 16;
+    const warningTime = eddy.warningTime || 3.0;
+    const holdTime = eddy.holdTime || 5.5;
+    const travelTime = 2.4;
 
-    if (dist < reach && dist > 0.001) {
-      eddy.turbulent = true;
-      player.inTideEddy = true;
+    const cyclePos =
+      ((gameState.elapsedTime + (eddy.phase || 0) * cycleDuration) % cycleDuration);
 
-      // Apply tangential swirl + upward buoyant push from swirling tidal eddies
-      const nx = dx / dist;
-      const ny = dy / dist;
-      const tx = -ny * Math.sign(eddy.spinSpeed);
-      const ty = nx * Math.sign(eddy.spinSpeed);
+    const warnStart = Math.max(0, cycleDuration - (warningTime + travelTime * 2 + holdTime));
+    const surgeStart = warnStart + warningTime;
+    const holdStart = surgeStart + travelTime;
+    const recedeStart = holdStart + holdTime;
 
-      player.vx += (tx * eddy.strength + nx * eddy.strength * 0.65) * dt;
-      player.vy += (ty * eddy.strength - Math.abs(ny) * eddy.strength * 0.55) * dt;
+    let progress = 0;
+    if (cyclePos < warnStart) {
+      eddy.state = "ebbing";
+      eddy.warningCountdown = warnStart - cyclePos;
+      eddy.warnedThisCycle = false;
+      progress = 0;
+    } else if (cyclePos < surgeStart) {
+      eddy.state = "warning";
+      eddy.warningCountdown = surgeStart - cyclePos;
+      progress = 0;
+      if (!eddy.warnedThisCycle && eddy.routeName) {
+        eddy.warnedThisCycle = true;
+        setStatusBanner(
+          `Moon-Tide Warning: ${eddy.routeName} surging in ${Math.ceil(eddy.warningCountdown)}s`,
+          "warn",
+          2.2
+        );
+      }
+    } else if (cyclePos < holdStart) {
+      eddy.state = "surging";
+      eddy.warningCountdown = 0;
+      const u = (cyclePos - surgeStart) / travelTime;
+      progress = u * u * (3 - 2 * u); // smoothstep surge
+    } else if (cyclePos < recedeStart) {
+      eddy.state = "blocking";
+      eddy.warningCountdown = recedeStart - cyclePos;
+      progress = 1;
+    } else {
+      eddy.state = "receding";
+      eddy.warningCountdown = 0;
+      const u = Math.min(1, (cyclePos - recedeStart) / travelTime);
+      progress = 1 - u * u * (3 - 2 * u); // smoothstep recede
     }
+
+    const driftX = Math.sin(gameState.elapsedTime * 1.4 + (eddy.phase || 0) * 6) * (6 + progress * 8);
+    const driftY = Math.cos(gameState.elapsedTime * 1.1 + (eddy.phase || 0) * 4) * (4 + progress * 6);
+    eddy.x = eddy.baseX + (eddy.surgeX - eddy.baseX) * progress + driftX;
+    eddy.y = eddy.baseY + (eddy.surgeY - eddy.baseY) * progress + driftY;
+
+    // Expand radius as the moon-tide eddy surges onto the rock route, shrink when receding
+    eddy.activeRadius = eddy.radius * (0.55 + 0.45 * progress);
+    eddy.bounds.x = eddy.x - eddy.activeRadius;
+    eddy.bounds.y = eddy.y - eddy.activeRadius;
+    eddy.bounds.width = eddy.activeRadius * 2;
+    eddy.bounds.height = eddy.activeRadius * 2;
   }
 }
 
@@ -3007,12 +3183,56 @@ function resolvePlayerCollisions() {
   }
 
   player.inWaterHazard = touchedWater;
-  if (touchedWater) {
+
+  // 5. Sprite collision detection between player and active receding moon-tide eddies
+  let hitEddy = false;
+  for (const eddy of gameState.tideEddies) {
+    const eddyCircle = { x: eddy.x, y: eddy.y, radius: eddy.activeRadius };
+    if (!Collision.rectsOverlap(playerBounds, eddy.bounds)) continue;
+    if (!Collision.circlesOverlap(player, eddyCircle)) continue;
+
+    hitEddy = true;
+    eddy.turbulent = true;
+    const dx = player.x - eddy.x;
+    const dy = player.y - eddy.y;
+    const dist = Math.hypot(dx, dy);
+    const nx = dist > 0.001 ? dx / dist : 0;
+    const ny = dist > 0.001 ? dy / dist : -1;
+    const tx = -ny * Math.sign(eddy.spinSpeed);
+    const ty = nx * Math.sign(eddy.spinSpeed);
+
+    // Blocking/surging moon-tide eddies physically repel the player off the blocked route
+    if (eddy.state === "blocking" || eddy.state === "surging") {
+      const penetration = eddyCircle.radius + player.radius - dist;
+      if (penetration > 0) {
+        player.x += nx * penetration * 0.85;
+        player.y += ny * penetration * 0.85;
+      }
+      player.vx = player.vx * 0.6 + (nx * eddy.strength * 1.15 + tx * eddy.strength * 0.55);
+      player.vy = player.vy * 0.6 + (ny * eddy.strength * 1.15 + ty * eddy.strength * 0.55);
+    } else {
+      player.vx += (tx * eddy.strength * 0.7 + nx * eddy.strength * 0.8) * 0.06;
+      player.vy += (ty * eddy.strength * 0.7 + ny * eddy.strength * 0.8) * 0.06;
+    }
+
     if (player.hazardFlashTimer <= 0) {
+      spawnSplashEffect(player.x, player.y, 10);
+      setStatusBanner(
+        `Moon-Tide Eddy Blocking ${eddy.routeName || "Route"}! Reposition around surge`,
+        "warn",
+        1.8
+      );
+      player.hazardFlashTimer = 0.4;
+    }
+  }
+  player.inTideEddy = hitEddy;
+
+  if (touchedWater || hitEddy) {
+    if (touchedWater && player.hazardFlashTimer <= 0) {
       spawnSplashEffect(player.x, player.y + player.radius * 0.4, 8);
       setStatusBanner("Water Hazard — Keep clear of tidepools & cascades", "warn", 1.8);
+      player.hazardFlashTimer = 0.35;
     }
-    player.hazardFlashTimer = 0.35;
   } else if (!touchedRock && !touchedNode) {
     player.lastSafeX = player.x;
     player.lastSafeY = player.y;
@@ -3102,11 +3322,11 @@ function render(ctx) {
   renderRockyPlatforms(ctx);
   renderTidepoolBasins(ctx);
   renderWaterChannels(ctx);
-  renderTideEddies(ctx);
   renderCoastalVegetationLayer(ctx, "submerged");
   renderWaterSurfaceAndReflections(ctx);
   renderReflectiveSurfaces(ctx);
   renderCoastalVegetationLayer(ctx, "surface");
+  renderTideEddies(ctx);
   renderSolarBeams(ctx);
   renderWorld(ctx);
   renderAtmosphericMotes(ctx);
@@ -3694,32 +3914,120 @@ function renderGrid(ctx) {
 }
 
 function renderTideEddies(ctx) {
+  const t = gameState.elapsedTime;
+
   for (const eddy of gameState.tideEddies) {
+    const isWarning = eddy.state === "warning";
+    const isBlocking = eddy.state === "blocking" || eddy.state === "surging";
+    const isReceding = eddy.state === "receding";
+
+    // 1. Surge path & route-block warning animation before the route closes
+    if (isWarning || isBlocking || isReceding) {
+      ctx.save();
+      ctx.strokeStyle = isWarning
+        ? `rgba(255, 196, 86, ${0.42 + Math.sin(t * 9) * 0.25})`
+        : "rgba(110, 228, 255, 0.35)";
+      ctx.lineWidth = isWarning ? 2.5 : 2;
+      ctx.setLineDash([7, 7]);
+      ctx.lineDashOffset = -t * 36;
+      ctx.beginPath();
+      ctx.moveTo(eddy.x, eddy.y);
+      ctx.lineTo(eddy.surgeX, eddy.surgeY);
+      ctx.stroke();
+
+      // Pulsing target hazard ring on the route about to become inaccessible
+      if (isWarning) {
+        const pulse = 0.5 + 0.5 * Math.sin(t * 10);
+        const expandR = eddy.radius * (0.75 + pulse * 0.28);
+
+        ctx.setLineDash([6, 5]);
+        ctx.fillStyle = `rgba(255, 130, 86, ${0.12 + pulse * 0.14})`;
+        ctx.strokeStyle = `rgba(255, 205, 98, ${0.55 + pulse * 0.35})`;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.arc(eddy.surgeX, eddy.surgeY, expandR, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+
+        // Warning countdown pill
+        const label = `SURGE ${eddy.warningCountdown.toFixed(1)}s`;
+        ctx.setLineDash([]);
+        ctx.font = "700 10px 'Consolas', 'Courier New', monospace";
+        const w = ctx.measureText(label).width + 12;
+        ctx.fillStyle = "rgba(18, 12, 16, 0.84)";
+        ctx.beginPath();
+        ctx.roundRect(eddy.surgeX - w / 2, eddy.surgeY - 9, w, 18, 5);
+        ctx.fill();
+        ctx.fillStyle = "#ffd373";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(label, eddy.surgeX, eddy.surgeY);
+      }
+      ctx.restore();
+    }
+
+    // 2. Animated swirling moon-tide eddy sprite
     ctx.save();
     ctx.translate(eddy.x, eddy.y);
+
+    // Outer tidal foam aura
+    const aura = ctx.createRadialGradient(0, 0, eddy.activeRadius * 0.2, 0, 0, eddy.activeRadius * 1.15);
+    aura.addColorStop(
+      0,
+      eddy.turbulent
+        ? "rgba(110, 240, 255, 0.55)"
+        : isBlocking
+          ? "rgba(62, 198, 224, 0.45)"
+          : "rgba(56, 175, 198, 0.28)"
+    );
+    aura.addColorStop(1, "rgba(40, 140, 170, 0)");
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(0, 0, eddy.activeRadius * 1.15, 0, Math.PI * 2);
+    ctx.fill();
+
     ctx.rotate(eddy.angle);
 
-    const alpha = eddy.turbulent ? 0.65 : 0.4;
-    ctx.strokeStyle = `rgba(182, 248, 255, ${alpha})`;
-    ctx.lineWidth = eddy.turbulent ? 2.4 : 1.7;
+    const alpha = eddy.turbulent ? 0.88 : isBlocking ? 0.72 : 0.48;
+    ctx.strokeStyle = isBlocking
+      ? `rgba(175, 248, 255, ${alpha})`
+      : `rgba(155, 234, 246, ${alpha})`;
+    ctx.lineWidth = eddy.turbulent ? 3 : isBlocking ? 2.4 : 1.8;
 
-    for (let ring = 0; ring < 2; ring++) {
-      const r = eddy.radius * (0.45 + ring * 0.38);
+    for (let ring = 0; ring < 3; ring++) {
+      const r = eddy.activeRadius * (0.34 + ring * 0.28);
       ctx.beginPath();
-      ctx.arc(0, 0, r, ring * 1.1, ring * 1.1 + Math.PI * 1.25);
+      ctx.arc(0, 0, r, ring * 0.9, ring * 0.9 + Math.PI * 1.25);
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(0, 0, r, ring * 1.1 + Math.PI, ring * 1.1 + Math.PI * 2.25);
+      ctx.arc(0, 0, r, ring * 0.9 + Math.PI, ring * 0.9 + Math.PI * 2.25);
       ctx.stroke();
     }
 
-    ctx.fillStyle = eddy.turbulent ? "rgba(125, 240, 255, 0.35)" : "rgba(150, 240, 245, 0.18)";
+    // Moon-tide luminous core
+    ctx.fillStyle = eddy.turbulent ? "rgba(195, 252, 255, 0.65)" : "rgba(138, 232, 248, 0.34)";
     ctx.beginPath();
-    ctx.arc(0, 0, eddy.radius * 0.22, 0, Math.PI * 2);
+    ctx.arc(0, 0, eddy.activeRadius * 0.2, 0, Math.PI * 2);
     ctx.fill();
 
     ctx.restore();
+
+    if (isBlocking) {
+      ctx.save();
+      ctx.font = "700 9px 'Consolas', 'Courier New', monospace";
+      const tag = "ROUTE BLOCKED";
+      const tw = ctx.measureText(tag).width + 10;
+      ctx.fillStyle = "rgba(10, 20, 28, 0.78)";
+      ctx.beginPath();
+      ctx.roundRect(eddy.x - tw / 2, eddy.y - eddy.activeRadius - 14, tw, 15, 4);
+      ctx.fill();
+      ctx.fillStyle = "#9cf4ff";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(tag, eddy.x, eddy.y - eddy.activeRadius - 6.5);
+      ctx.restore();
+    }
   }
 }
 
