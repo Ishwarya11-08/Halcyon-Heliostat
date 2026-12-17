@@ -910,6 +910,8 @@ function createShelteredCoveLevel() {
     name: options.name || "Sheltered Cove Tidepools",
     isTutorial: Boolean(options.isTutorial),
     pressureEnabled: options.pressureEnabled ?? true,
+    pressureSensitivity: options.pressureSensitivity ?? 1.0,
+    requireAllActive: Boolean(options.requireAllActive),
     collectorDecayRate: options.collectorDecayRate ?? 0.065,
     safePressureRatio: options.safePressureRatio ?? 0.75,
     startDayProgress: options.startDayProgress ?? 0.14,
@@ -1163,18 +1165,20 @@ const LEVELS = [
     name: "Moon-Tide Vortex",
     isTutorial: false,
     pressureEnabled: true,
-    collectorDecayRate: 0.09,
-    safePressureRatio: 0.72,
+    pressureSensitivity: 1.45,
+    requireAllActive: true,
+    collectorDecayRate: 0.1,
+    safePressureRatio: 0.7,
     startDayProgress: 0.08,
-    dayDuration: 72,
+    dayDuration: 64,
     pressureLimit: 100,
-    minIllumination: 0.7,
-    objectiveText: "Adapt mirror positions as moon-tide eddies surge across routes",
+    minIllumination: 0.74,
+    objectiveText: "Keep all collectors lit while navigating surging routes & rapid repositioning",
     mirrorNodes: [
       {
         id: "mirror-alpha",
         label: "Node A",
-        name: "Alpha Sun Mount",
+        name: "Alpha Central Mount",
         x: 640,
         y: 441,
         platformId: "central-arch-rock",
@@ -1210,22 +1214,52 @@ const LEVELS = [
         minAngle: -Math.PI * 0.92,
         maxAngle: Math.PI * 0.92,
       },
+      {
+        id: "mirror-delta",
+        label: "Node D",
+        name: "Delta East Rim",
+        x: 1032,
+        y: 380,
+        platformId: "upper-right-shelf",
+        mountHeight: 24,
+        angle: Math.PI * 0.3,
+        engaged: true,
+        minAngle: -Math.PI * 0.92,
+        maxAngle: Math.PI * 0.92,
+      },
+      {
+        id: "mirror-epsilon",
+        label: "Node E",
+        name: "Epsilon West Rim",
+        x: 248,
+        y: 406,
+        platformId: "upper-left-shelf",
+        mountHeight: 25,
+        angle: -Math.PI * 0.28,
+        engaged: true,
+        minAngle: -Math.PI * 0.92,
+        maxAngle: Math.PI * 0.92,
+      },
     ],
     nodeConnections: [
       { id: "conn-alpha-beta", fromId: "mirror-alpha", toId: "mirror-beta", enabled: true, lineOfSight: true, relayActive: false, relayBonusAwarded: false, distance: 0 },
       { id: "conn-alpha-gamma", fromId: "mirror-alpha", toId: "mirror-gamma", enabled: true, lineOfSight: true, relayActive: false, relayBonusAwarded: false, distance: 0 },
-      { id: "conn-gamma-beta", fromId: "mirror-gamma", toId: "mirror-beta", enabled: true, lineOfSight: true, relayActive: false, relayBonusAwarded: false, distance: 0 },
+      { id: "conn-beta-delta", fromId: "mirror-beta", toId: "mirror-delta", enabled: true, lineOfSight: true, relayActive: false, relayBonusAwarded: false, distance: 0 },
+      { id: "conn-gamma-epsilon", fromId: "mirror-gamma", toId: "mirror-epsilon", enabled: true, lineOfSight: true, relayActive: false, relayBonusAwarded: false, distance: 0 },
+      { id: "conn-alpha-epsilon", fromId: "mirror-alpha", toId: "mirror-epsilon", enabled: true, lineOfSight: true, relayActive: false, relayBonusAwarded: false, distance: 0 },
     ],
     collectors: [
-      { id: "collector-west-rim", name: "West Rim Collector", pattern: "horizontal_glide", anchorX: 245, anchorY: 368, ampX: 68, ampY: 6, speed: 0.56, phase: 0.3, radius: 20, activeThreshold: 0.68, requiredIllumination: 1 },
-      { id: "collector-upper-east", name: "Upper East Collector", pattern: "orbit", anchorX: 1038, anchorY: 342, ampX: 52, ampY: 12, speed: 0.82, phase: 1.2, radius: 20, activeThreshold: 0.68, requiredIllumination: 1 },
-      { id: "collector-central-lagoon", name: "Central Lagoon Collector", pattern: "figure8", anchorX: 455, anchorY: 584, ampX: 92, ampY: 12, speed: 0.72, phase: 2.0, radius: 21, activeThreshold: 0.68, requiredIllumination: 1 },
-      { id: "collector-east-basin", name: "East Basin Collector", pattern: "horizontal_glide", anchorX: 904, anchorY: 582, ampX: 86, ampY: 9, speed: 0.96, phase: 2.9, radius: 21, activeThreshold: 0.68, requiredIllumination: 1 },
+      { id: "collector-west-rim", name: "West Rim Collector", pattern: "horizontal_glide", anchorX: 245, anchorY: 368, ampX: 68, ampY: 6, speed: 0.62, phase: 0.3, radius: 20, activeThreshold: 0.7, requiredIllumination: 1 },
+      { id: "collector-upper-east", name: "Upper East Collector", pattern: "orbit", anchorX: 1038, anchorY: 342, ampX: 52, ampY: 12, speed: 0.84, phase: 1.2, radius: 20, activeThreshold: 0.7, requiredIllumination: 1 },
+      { id: "collector-central-lagoon", name: "Central Lagoon Collector", pattern: "figure8", anchorX: 455, anchorY: 584, ampX: 92, ampY: 12, speed: 0.76, phase: 2.0, radius: 21, activeThreshold: 0.7, requiredIllumination: 1 },
+      { id: "collector-east-basin", name: "East Basin Collector", pattern: "horizontal_glide", anchorX: 904, anchorY: 582, ampX: 86, ampY: 9, speed: 0.96, phase: 2.9, radius: 21, activeThreshold: 0.7, requiredIllumination: 1 },
+      { id: "collector-cove-crest", name: "Cove Crest Collector", pattern: "orbit", anchorX: 640, anchorY: 356, ampX: 74, ampY: 8, speed: 0.7, phase: 0.8, radius: 19, activeThreshold: 0.7, requiredIllumination: 1 },
     ],
     tideEddies: [
-      { id: "eddy-west-causeway", routeName: "West Causeway", baseX: 435, baseY: 618, surgeX: 502, surgeY: 408, radius: 42, strength: 185, spinSpeed: -2.8, cycleDuration: 15, warningTime: 3.0, holdTime: 5.8, phase: 0.05 },
-      { id: "eddy-east-approach", routeName: "East Terrace Route", baseX: 895, baseY: 618, surgeX: 774, surgeY: 424, radius: 42, strength: 185, spinSpeed: 2.9, cycleDuration: 15, warningTime: 3.0, holdTime: 5.8, phase: 0.45 },
-      { id: "eddy-central-saddle", routeName: "Upper Arch Pass", baseX: 640, baseY: 604, surgeX: 640, surgeY: 374, radius: 36, strength: 175, spinSpeed: -2.6, cycleDuration: 16, warningTime: 3.2, holdTime: 5.2, phase: 0.75 },
+      { id: "eddy-west-causeway", routeName: "West Causeway", baseX: 435, baseY: 618, surgeX: 492, surgeY: 416, radius: 42, strength: 185, spinSpeed: -2.8, cycleDuration: 14, warningTime: 2.8, holdTime: 5.5, phase: 0.05 },
+      { id: "eddy-east-approach", routeName: "East Terrace Route", baseX: 895, baseY: 618, surgeX: 786, surgeY: 438, radius: 42, strength: 185, spinSpeed: 2.9, cycleDuration: 14, warningTime: 2.8, holdTime: 5.5, phase: 0.42 },
+      { id: "eddy-central-saddle", routeName: "Upper Arch Pass", baseX: 640, baseY: 604, surgeX: 640, surgeY: 374, radius: 38, strength: 175, spinSpeed: -2.6, cycleDuration: 15, warningTime: 3.0, holdTime: 5.0, phase: 0.72 },
+      { id: "eddy-west-rim", routeName: "West Rim Ledge", baseX: 238, baseY: 409, surgeX: 332, surgeY: 392, radius: 34, strength: 165, spinSpeed: 2.4, cycleDuration: 15, warningTime: 3.0, holdTime: 4.8, phase: 0.24 },
     ],
   }),
 ];
@@ -1893,7 +1927,7 @@ function updateHeliostatControls(dt) {
     };
   }
 
-  // Quick keyboard node selection (1 / 2 / 3 / 4 / Tab)
+  // Quick keyboard node selection (1 / 2 / 3 / 4 / 5 / Tab)
   if (wasKeyPressed("Digit1") && gameState.mirrorNodes[0]) {
     gameState.selectedMirrorId = gameState.mirrorNodes[0].id;
     gameState.tutorialProgress.hasSelectedMirror = true;
@@ -1910,6 +1944,10 @@ function updateHeliostatControls(dt) {
     gameState.selectedMirrorId = gameState.mirrorNodes[3].id;
     gameState.tutorialProgress.hasSelectedMirror = true;
     spawnPulseEffect(gameState.mirrorNodes[3].x, gameState.mirrorNodes[3].pivotY, CONFIG.COLORS.accent);
+  } else if (wasKeyPressed("Digit5") && gameState.mirrorNodes[4]) {
+    gameState.selectedMirrorId = gameState.mirrorNodes[4].id;
+    gameState.tutorialProgress.hasSelectedMirror = true;
+    spawnPulseEffect(gameState.mirrorNodes[4].x, gameState.mirrorNodes[4].pivotY, CONFIG.COLORS.accent);
   } else if (wasKeyPressed("Tab") && gameState.mirrorNodes.length > 1) {
     const idx = gameState.mirrorNodes.findIndex((m) => m.id === gameState.selectedMirrorId);
     const next = gameState.mirrorNodes[(idx + 1) % gameState.mirrorNodes.length];
@@ -2414,6 +2452,24 @@ function updateTideEddies(dt) {
     eddy.bounds.width = eddy.activeRadius * 2;
     eddy.bounds.height = eddy.activeRadius * 2;
   }
+
+  // Check whether surging moon-tide eddies are disturbing anchored mirror mounts
+  for (const m of gameState.mirrorNodes) {
+    m.eddyDisturbed = false;
+    if (!isMirrorAnchored(m)) continue;
+    for (const eddy of gameState.tideEddies) {
+      if (eddy.state !== "surging" && eddy.state !== "blocking") continue;
+      if (
+        Collision.circlesOverlap(
+          { x: m.x, y: m.y, radius: 18 },
+          { x: eddy.x, y: eddy.y, radius: eddy.activeRadius + 16 }
+        )
+      ) {
+        m.eddyDisturbed = true;
+        break;
+      }
+    }
+  }
 }
 
 function updateCollectorsAndObjectives(dt) {
@@ -2493,11 +2549,14 @@ function updateCollectorsAndObjectives(dt) {
   // Evaluate daylight cycle completion when the sun reaches dusk
   if (gameState.dayProgress >= 1 && !obj.completed && gameState.mode === "playing") {
     const sufficientAtDusk = gameState.illuminationLevel >= obj.minIllumination;
+    const allCollectorsActive =
+      !gameState.currentLevelData?.requireAllActive ||
+      obj.collectorsActivated >= obj.collectorsRequired;
     const sustainedEnough = obj.sustainedRatio >= 0.45;
     const safeLimit = gameState.pressureLimit * (gameState.currentLevelData?.safePressureRatio ?? 0.75);
     const pressureSafe = !gameState.pressureEnabled || gameState.pressureGauge <= safeLimit;
 
-    if (sufficientAtDusk && sustainedEnough && pressureSafe) {
+    if (sufficientAtDusk && allCollectorsActive && sustainedEnough && pressureSafe) {
       obj.completed = true;
       const pressureMargin = Math.max(0, gameState.pressureLimit - gameState.pressureGauge);
       const stabilityBonus = Math.round(obj.sustainedRatio * 400);
@@ -2545,15 +2604,20 @@ function updatePressureSystem(dt) {
   let recoveryRate = 0;
   const reasons = [];
 
-  // 1. Heliostat Network Strain: occluded, back-facing, or blocked optical links
+  // 1. Heliostat Network Strain: occluded, back-facing, disturbed, or blocked optical links
   let engagedCount = 0;
   let verifiedNodes = 0;
   let misalignedNodes = 0;
+  let disturbedNodes = 0;
   let rockBounceBackCount = 0;
 
   for (const m of gameState.mirrorNodes) {
     if (!m.engaged || !isMirrorAnchored(m)) continue;
     engagedCount += 1;
+
+    if (m.eddyDisturbed) {
+      disturbedNodes += 1;
+    }
 
     if (m.sunOccluded || !m.receivingLight) {
       misalignedNodes += 1;
@@ -2564,6 +2628,10 @@ function updatePressureSystem(dt) {
     }
   }
 
+  if (disturbedNodes > 0) {
+    strainRate += disturbedNodes * 4.8;
+    reasons.unshift("Relocate Mirror!");
+  }
   if (misalignedNodes > 0) {
     strainRate += misalignedNodes * 2.4;
     reasons.push("Mirror Misaligned");
@@ -2627,7 +2695,8 @@ function updatePressureSystem(dt) {
     recoveryRate += 1.8;
   }
 
-  const netRate = strainRate - recoveryRate;
+  const sensitivity = gameState.currentLevelData?.pressureSensitivity ?? 1.0;
+  const netRate = strainRate * sensitivity - recoveryRate;
   telemetry.netRate = netRate;
   telemetry.strainReasons = reasons.slice(0, 2);
 
@@ -4624,28 +4693,34 @@ function renderMirrorNodes(ctx) {
     ctx.stroke();
 
     // Angle, mount height & interaction badge
-    if (isSelected || isNearby) {
+    if (isSelected || isNearby || m.eddyDisturbed) {
       const deg = Math.round(((m.angle * 180) / Math.PI + 360) % 360);
-      const label = isCarried
-        ? `${m.label} • [G] Place on Rock`
-        : isNearby
-          ? `${m.label} ${deg}° • [Space] Toggle • [G] Move`
-          : `${m.label} ${deg}° (Drag to move)`;
+      const label = m.eddyDisturbed
+        ? `${m.label} • REPOSITION!`
+        : isCarried
+          ? `${m.label} • [G] Place on Rock`
+          : isNearby
+            ? `${m.label} ${deg}° • [Space] Toggle • [G] Move`
+            : `${m.label} ${deg}° (Drag to move)`;
       ctx.font = "600 11px 'Consolas', 'Courier New', monospace";
       const textWidth = ctx.measureText(label).width;
       const pillW = textWidth + 14;
       const pillY = m.pivotY - 40;
 
-      ctx.fillStyle = "rgba(10, 18, 26, 0.78)";
+      ctx.fillStyle = m.eddyDisturbed ? "rgba(42, 14, 18, 0.88)" : "rgba(10, 18, 26, 0.78)";
       ctx.beginPath();
       ctx.roundRect(m.x - pillW / 2, pillY - 10, pillW, 20, 6);
       ctx.fill();
 
-      ctx.strokeStyle = isNearby ? "rgba(114, 245, 212, 0.6)" : "rgba(246, 185, 77, 0.5)";
+      ctx.strokeStyle = m.eddyDisturbed
+        ? "rgba(255, 110, 120, 0.85)"
+        : isNearby
+          ? "rgba(114, 245, 212, 0.6)"
+          : "rgba(246, 185, 77, 0.5)";
       ctx.lineWidth = 1;
       ctx.stroke();
 
-      ctx.fillStyle = isNearby ? "#b9fff0" : "#ffe6ad";
+      ctx.fillStyle = m.eddyDisturbed ? "#ff9ca6" : isNearby ? "#b9fff0" : "#ffe6ad";
       ctx.textAlign = "center";
       ctx.textBaseline = "middle";
       ctx.fillText(label, m.x, pillY);
@@ -4858,7 +4933,7 @@ function renderHud(ctx) {
   ctx.fillStyle = CONFIG.COLORS.textMuted;
   ctx.textAlign = "center";
   ctx.fillText(
-    "[WASD/Arrows] Move  •  [Click/1-4/Tab] Select  •  [Drag/G] Reposition  •  [Q/E] Rotate  •  [Z/X] Height  •  [C] Link  •  [V] Vent",
+    "[WASD/Arrows] Move  •  [Click/1-5/Tab] Select  •  [Drag/G] Reposition  •  [Q/E] Rotate  •  [Z/X] Height  •  [C] Link  •  [V] Vent",
     CONFIG.WIDTH / 2,
     CONFIG.HEIGHT - 19
   );
